@@ -1,0 +1,25 @@
+vclu-loom
+Copyright 2026 Tytus Ciunelis
+
+This product implements the Matter specification published by the
+Connectivity Standards Alliance. It is not certified by the Alliance.
+"Matter" is a trademark of the Connectivity Standards Alliance.
+
+Parts of this product are derived from:
+
+- matter.js (https://github.com/matter-js/matter.js), Apache License 2.0
+- connectedhomeip (https://github.com/project-chip/connectedhomeip),
+  Apache License 2.0; the cluster identifiers and names in clusters/,
+  generated from its data model XML (the XML itself is not included; it is
+  downloaded and checksum-verified at generation time), the unit tests ported in tlv/, onboarding/, message/, exchange/,
+  transport/, session/, securechannel/, cert/ and fabric/, the setup payload behavior
+  onboarding/ follows (src/setup_payload), the PASE and CASE behavior
+  securechannel/ follows where the specification is silent
+  (src/protocols/secure_channel/PASESession.cpp, CASESession.cpp,
+  CASEServer.cpp, DefaultSessionResumptionStorage.cpp), the fabric index
+  allocation and Last Known Good Time rules fabric/ follows
+  (src/credentials/FabricTable.cpp, LastKnownGoodTime.cpp), and the certificate path
+  building cert/validate.go follows (ChipCertificateSet::ValidateCert in
+  src/credentials/CHIPCertificateSet.cpp)
+- BearSSL (https://bearssl.org), MIT License; mcrypto/aesct.go is a port
+  of its constant-time aes_ct64, with the original notice in the file

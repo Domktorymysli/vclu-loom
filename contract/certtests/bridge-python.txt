@@ -1,0 +1,25 @@
+# Python certification TCs for loom-dut -bridge (CERT_DUT=bridge): Aggregator on 1, plug 2, On/Off
+# Light 3, Dimmable Light 4, temperature 5, humidity 6, contact 7, occupancy 8, Generic Switch 9.
+# The app pipe (/tmp/loom_app_pipe) plays the operator, as connectedhomeip CI does with --app-pipe.
+# Device composition and conformance over the whole bridge
+TC_DeviceBasicComposition @precommission
+TC_DeviceConformance @precommission --bool-arg ignore_in_progress:True allow_provisional:True
+# Bridged Device Basic Information
+TC_BRBINFO_2_1 --endpoint 2
+TC_BRBINFO_3_1 --endpoint 2
+# Not TC_BRBINFO_3_2 (ConfigurationVersion of a bridged device, not served) nor TC_BRBINFO_4_1 (bridged ICDs, KeepActive).
+# Sensors and the button
+TC_TMP_2_1 --endpoint 5
+TC_BOOL_2_2 --endpoint 7 --app-pipe /tmp/loom_app_pipe --PICS /out/loom-dut-bridge-ci.pics
+TC_OCC_2_1 --endpoint 8
+TC_OCC_2_2 --endpoint 8
+TC_OCC_2_3 --endpoint 8
+TC_OCC_3_1 --endpoint 8 --app-pipe /tmp/loom_app_pipe --bool-arg simulate_occupancy:true
+TC_OCC_3_2 --endpoint 8 --app-pipe /tmp/loom_app_pipe --bool-arg simulate_occupancy:true
+TC_SWTCH --endpoint 9 --app-pipe /tmp/loom_app_pipe --bool-arg use_button_simulator:true
+# Interaction model over many endpoints, access control by device type on a bridged endpoint
+TC_IDM_2_2
+TC_IDM_4_2
+TC_ACE_1_4 --int-arg PIXIT.ACE.APPENDPOINT:2 --int-arg PIXIT.ACE.APPDEVTYPEID:0x010A --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
+# The plug's On/Off on a bridged endpoint
+TC_OO_2_7 --endpoint 2

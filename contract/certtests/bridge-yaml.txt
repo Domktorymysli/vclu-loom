@@ -1,0 +1,11 @@
+# YAML certification tests for loom-dut -bridge (CERT_DUT=bridge) that run without an operator;
+# --endpoint overrides the test's config. Test_TC_BR_* and Test_TC_BRBINFO_2_2 are all manual steps.
+Test_TC_TMP_2_2 --endpoint 5
+Test_TC_RH_2_1 --endpoint 6
+Test_TC_RH_2_2 --endpoint 6
+Test_TC_BOOL_2_1 --endpoint 7
+Test_TC_SWTCH_2_1 --endpoint 9
+Test_TC_OO_2_1 --endpoint 2
+Test_TC_OO_2_2 --endpoint 2
+Test_TC_LVL_2_1 --endpoint 4
+Test_TC_I_2_1 --endpoint 5

@@ -1,0 +1,5 @@
+# Quick TCs the reference all-clusters-app passes; used by make contract-cert-selftest.
+# Not TC_BINFO_2_1: all-clusters-app reports ManufacturingDate 2020-01-01, which that test rejects.
+TC_IDM_1_2
+TC_SC_3_6
+TC_OPCREDS_3_1

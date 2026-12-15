@@ -1,0 +1,11 @@
+name: Feature
+description: A cluster, device type or protocol feature that is missing
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: The spec section or cluster, and what it is needed for.
+    validations:
+      required: true

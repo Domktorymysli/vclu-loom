@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!--
+The hand-made structs of connectedhomeip src/controller/python/tests/test_cluster_objects.py at
+commit 3e201930b3019c69194a6cc46f3505584dffdde0 (Apache-2.0, Copyright (c) Project CHIP Authors),
+written in the data_model format loomgen reads. Python's unsized uint/int become uint64/int64.
+Fields are mandatory: the dataclasses have no optional fields. Only for tests; generated into
+clusters/internal/pyobjects.
+-->
+<cluster id="0xFFF1FC06" name="Py Objects Cluster" revision="1">
+  <clusterIds>
+    <clusterId id="0xFFF1FC06" name="Py Objects"/>
+  </clusterIds>
+  <classification hierarchy="base" role="application" picsCode="PY" scope="Endpoint"/>
+  <dataTypes>
+    <struct name="C">
+      <field id="0" name="X" type="uint64"><mandatoryConform/></field>
+      <field id="1" name="Y" type="int64"><mandatoryConform/></field>
+    </struct>
+    <struct name="StructWithArray">
+      <field id="0" name="X" type="list"><entry type="uint64"/><mandatoryConform/></field>
+      <field id="1" name="Y" type="int64"><mandatoryConform/></field>
+    </struct>
+    <struct name="StructWithEmbeddedStructAndString">
+      <field id="0" name="X" type="string"><mandatoryConform/></field>
+      <field id="1" name="Y" type="C"><mandatoryConform/></field>
+      <field id="2" name="Z" type="octstr"><mandatoryConform/></field>
+    </struct>
+    <struct name="StructWithArrayOfStructWithArray">
+      <field id="0" name="X" type="list"><entry type="string"/><mandatoryConform/></field>
+      <field id="1" name="Y" type="list"><entry type="C"/><mandatoryConform/></field>
+      <field id="2" name="Z" type="list"><entry type="StructWithArray"/><mandatoryConform/></field>
+      <field id="3" name="W" type="list"><entry type="StructWithArrayOfStructWithArray"/><mandatoryConform/></field>
+    </struct>
+  </dataTypes>
+</cluster>

@@ -1,0 +1,21 @@
+name: Bug
+description: Something does not work as the Matter specification says
+labels: [bug, triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: peer
+    attributes:
+      label: Other side
+      description: Controller or device involved (chip-tool, Apple Home, Google Home, Alexa, a device model) and its version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

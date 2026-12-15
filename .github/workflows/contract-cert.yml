@@ -1,0 +1,40 @@
+name: Certification tests
+
+# Manual until the runner container's disk is enlarged: the cert image needs
+# about 2 GB and only ~4 GB is free. The image is linux/arm64 only.
+on:
+  workflow_dispatch:
+    inputs:
+      list:
+        description: List file to run
+        default: contract/cert/selftest.txt
+      dut:
+        description: "DUT: host:port, image:<command> or a host command"
+        default: image:/root/apps/chip-all-clusters-app
+
+permissions:
+  contents: read
+
+# Manual only (workflow_dispatch needs write access), so it stays on the self-hosted runner.
+jobs:
+  cert:
+    name: Certification tests (${{ inputs.list }})
+    runs-on: [self-hosted, loom]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Runner self-test
+        if: inputs.list == 'contract/cert/selftest.txt'
+        run: make contract-cert-selftest
+      - name: Run list
+        if: inputs.list != 'contract/cert/selftest.txt'
+        env:
+          LIST: ${{ inputs.list }}
+          DUT: ${{ inputs.dut }}
+        run: contract/cert/run.sh "$LIST" "$DUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cert-logs
+          path: out/cert
+          retention-days: 14

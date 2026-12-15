@@ -1,0 +1,10 @@
+# M1: chip-tool commissions our device over IP and reads Basic Information.
+# Uncomment each TC as the device starts passing it; this list only grows.
+#
+# TC_SC_4_3                  discovery as commissionee (DNS-SD)
+# TC_DA_1_2                  device attestation request
+# TC_CGEN_2_4                general commissioning, fail-safe
+# TC_OPCREDS_3_1             operational credentials: AddNOC
+# TC_SC_3_6                  CASE sessions
+# TC_BINFO_2_1 --endpoint 0  Basic Information attributes
+# TC_IDM_1_2                 invoke errors

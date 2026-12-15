@@ -1,0 +1,2 @@
+# Findings reviewed and accepted by the vulncheck job (.github/govulncheck.sh).
+# Format: <OSV id> <review date> <reason>

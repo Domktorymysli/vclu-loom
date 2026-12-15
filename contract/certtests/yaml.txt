@@ -1,0 +1,28 @@
+# YAML certification tests (src/app/tests/suites/certification) for loom-dut -light that run without
+# an operator: the ones whose steps are all `disabled: true` (manual in the Test Harness) are left out,
+# and so are those that reboot or factory-reset the DUT through the runner's SystemCommands, and the
+# CNET ones (all Wi-Fi or Thread).
+Test_TC_ACL_2_1
+Test_TC_ACE_1_1
+Test_TC_GRPKEY_2_1
+Test_TC_GRPKEY_2_2
+Test_TC_OPCREDS_3_7
+Test_TC_OO_2_1
+Test_TC_OO_2_2
+Test_TC_OO_2_3
+Test_TC_OO_2_6
+Test_TC_LVL_2_1
+Test_TC_LVL_2_2
+Test_TC_LVL_3_1
+Test_TC_LVL_4_1
+Test_TC_LVL_5_1
+Test_TC_LVL_6_1
+Test_TC_LVL_7_1
+Test_TC_I_2_1
+Test_TC_I_2_2
+Test_TC_I_2_3
+Test_TC_G_2_1
+Test_TC_G_2_4
+Test_TC_S_2_1
+Test_TC_S_2_2
+Test_TC_S_2_4

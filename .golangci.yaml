@@ -1,0 +1,32 @@
+version: "2"
+
+linters:
+  enable:
+    - gosec        # security: weak crypto, unchecked integer conversions, file permissions
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - unconvert
+  settings:
+    gosec:
+      excludes:
+        # G115 (integer conversion overflow) is reviewed by hand: the wire format is full of fixed-width conversions
+        - G115
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters: [gosec]
+      # the generator reads the spec path from a flag and writes ordinary source files
+      - path: cmd/loomgen/
+        linters: [gosec]
+        text: "G301|G304|G306"
+      # the test device opens the app pipe its operator names with -app-pipe
+      - path: cmd/loom-dut/
+        linters: [gosec]
+        text: "G304"
+
+formatters:
+  enable:
+    - gofmt

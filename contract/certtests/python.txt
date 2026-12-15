@@ -1,0 +1,80 @@
+# Python certification TCs for loom-dut -light; arguments after the name as upstream CI passes them,
+# endpoints and PIXITs adapted to the device (endpoint 1 = Dimmable Light 0x0101). The QR code is
+# that of discriminator 2841 and passcode 20202021 (run.sh's defaults).
+# Device composition and conformance
+TC_DeviceBasicComposition @precommission
+TC_DeviceConformance @precommission --bool-arg ignore_in_progress:True allow_provisional:True
+# Secure channel and commissioning
+TC_SC_3_1 --endpoint 0
+TC_SC_3_2 --endpoint 0
+TC_SC_3_4
+TC_SC_3_6
+TC_SC_4_1 --qr-code MT:Y.K90IRV01970648G00
+TC_SC_4_3
+TC_SC_5_1 --endpoint 1
+TC_SC_5_2 --endpoint 1
+TC_CADMIN_1_3_4 --endpoint 0 --timeout 300
+TC_CADMIN_1_5
+TC_CADMIN_1_9
+TC_CADMIN_1_10
+TC_CADMIN_1_11
+TC_CADMIN_1_15
+TC_CADMIN_1_19
+TC_CADMIN_1_22
+TC_CADMIN_1_25
+TC_CGEN_2_1
+TC_CGEN_2_2 --int-arg PIXIT.CGEN.FailsafeExpiryLengthSeconds:1
+TC_CGEN_2_4
+TC_CNET_1_4
+TC_OPCREDS_3_1
+TC_OPCREDS_3_2
+TC_OPCREDS_3_4
+TC_OPCREDS_3_5
+TC_OPCREDS_3_8 --endpoint 0
+TC_DA_1_2
+TC_DA_1_5
+TC_DA_1_7 --bool-arg allow_sdk_dac:true
+TC_RR_1_1
+# Access control
+TC_ACL_2_2
+TC_ACL_2_3 --endpoint 0
+TC_ACL_2_4 --endpoint 1
+TC_ACL_2_5 --endpoint 0
+TC_ACL_2_6
+TC_ACL_2_7 --endpoint 0
+TC_ACL_2_8 --endpoint 1
+TC_ACL_2_9 --endpoint 0
+TC_ACL_2_10 --endpoint 0
+TC_ACE_1_2
+TC_ACE_1_3
+TC_ACE_1_4 --int-arg PIXIT.ACE.APPENDPOINT:1 --int-arg PIXIT.ACE.APPDEVTYPEID:0x0101 --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
+TC_ACE_1_5
+TC_ACE_1_6 --endpoint 1
+# Not TestReadSubscribeAceExistenceErrors: it needs the UnitTesting cluster and endpoint 2 (all-clusters-app).
+# Interaction model
+TC_IDM_1_2
+TC_IDM_1_4
+TC_IDM_1_5
+TC_IDM_2_2
+TC_IDM_2_3
+TC_IDM_3_2
+TC_IDM_4_2
+TC_IDM_4_3 @precommission
+TC_IDM_5_2
+TC_IDM_9_1
+# Not TC_IDM_10_7: NFC commissioning only.
+# Basic Information
+TC_BINFO_2_1 --endpoint 0
+TC_BINFO_2_2 --endpoint 0
+TC_BINFO_3_1 --endpoint 0
+# Not TC_BINFO_3_2: an operator changes the configuration (or the example app's named pipe).
+# Light
+TC_OO_2_7 --endpoint 1
+TC_OO_2_8 --endpoint 1
+TC_LVL_2_3 --endpoint 1
+TC_LVL_9_1 --endpoint 1
+TC_I_2_4 --endpoint 1
+TC_G_2_2 --endpoint 1
+TC_S_2_3 --endpoint 1
+TC_S_2_5 --endpoint 1
+TC_S_2_6 --endpoint 1

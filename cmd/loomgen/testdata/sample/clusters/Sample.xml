@@ -1,0 +1,135 @@
+<?xml version="1.0"?>
+<!--
+Invented cluster in the data_model format, written by hand for the loomgen unit tests; it describes
+no real cluster. The real data model is fetched by `make data-model` (docs/public-release.md).
+-->
+<cluster id="0xFFF1FC10" name="Sample Cluster" revision="3">
+  <clusterIds>
+    <clusterId id="0xFFF1FC10" name="Sample"/>
+  </clusterIds>
+  <classification hierarchy="base" role="application" picsCode="SMP" scope="Endpoint"/>
+  <features>
+    <feature bit="0" code="AA" name="Alpha" summary="First feature">
+      <optionalConform>
+        <notTerm>
+          <feature name="CC"/>
+        </notTerm>
+      </optionalConform>
+    </feature>
+    <feature bit="1" code="BB" name="Beta" summary="Second feature">
+      <optionalConform/>
+    </feature>
+    <feature bit="2" code="CC" name="Gamma" summary="Third feature">
+      <optionalConform>
+        <notTerm>
+          <orTerm>
+            <feature name="AA"/>
+            <feature name="BB"/>
+          </orTerm>
+        </notTerm>
+      </optionalConform>
+    </feature>
+  </features>
+  <dataTypes>
+    <enum name="ModeEnum">
+      <item value="0" name="Idle" summary="Idle">
+        <mandatoryConform/>
+      </item>
+      <item value="1" name="Busy" summary="Busy">
+        <mandatoryConform/>
+      </item>
+    </enum>
+    <bitmap name="StatusBitmap">
+      <bitfield name="Ready" bit="0" summary="Ready">
+        <mandatoryConform/>
+      </bitfield>
+      <bitfield name="Phase" from="0x02" to="0x03" summary="Phase">
+        <mandatoryConform/>
+      </bitfield>
+    </bitmap>
+    <struct name="EntryStruct">
+      <field id="1" name="Payload" type="octstr">
+        <access fabricSensitive="true"/>
+        <mandatoryConform/>
+      </field>
+      <field id="2" name="Targets" type="list">
+        <entry type="node-id"/>
+        <quality nullable="true"/>
+        <mandatoryConform/>
+      </field>
+      <access fabricScoped="true"/>
+    </struct>
+  </dataTypes>
+  <attributes>
+    <attribute id="0x0000" name="Mode" type="ModeEnum">
+      <access read="true" readPrivilege="view"/>
+      <mandatoryConform/>
+    </attribute>
+    <attribute id="0x0001" name="Floor" type="uint8" default="1">
+      <access read="true" readPrivilege="view"/>
+      <optionalConform>
+        <feature name="AA"/>
+      </optionalConform>
+    </attribute>
+    <attribute id="0x0001" name="Floor" type="uint8" default="0">
+      <access read="true" readPrivilege="view"/>
+      <optionalConform>
+        <notTerm>
+          <feature name="AA"/>
+        </notTerm>
+      </optionalConform>
+    </attribute>
+    <attribute id="0x4000" name="Delay" type="uint16" default="null">
+      <access read="true" write="true" readPrivilege="view" writePrivilege="operate"/>
+      <quality nullable="true"/>
+      <mandatoryConform>
+        <feature name="AA"/>
+      </mandatoryConform>
+    </attribute>
+    <attribute id="0x4001" name="Entries" type="list">
+      <entry type="EntryStruct"/>
+      <access read="true" write="true" readPrivilege="admin" writePrivilege="admin"/>
+      <mandatoryConform/>
+    </attribute>
+  </attributes>
+  <commands>
+    <command id="0x00" name="Stop" direction="commandToServer" response="Y">
+      <access invokePrivilege="operate"/>
+      <mandatoryConform/>
+    </command>
+    <command id="0x01" name="Start" direction="commandToServer" response="StartResponse">
+      <access invokePrivilege="operate"/>
+      <mandatoryConform>
+        <notTerm>
+          <feature name="CC"/>
+        </notTerm>
+      </mandatoryConform>
+      <field id="0" name="Mode" type="ModeEnum">
+        <mandatoryConform/>
+      </field>
+      <field id="1" name="Delay" type="uint16">
+        <quality nullable="true"/>
+        <mandatoryConform/>
+      </field>
+    </command>
+    <command id="0x02" name="StartResponse" direction="responseFromServer">
+      <mandatoryConform>
+        <notTerm>
+          <feature name="CC"/>
+        </notTerm>
+      </mandatoryConform>
+      <field id="0" name="Status" type="StatusBitmap">
+        <mandatoryConform/>
+      </field>
+    </command>
+  </commands>
+  <events>
+    <event id="0x00" name="Started" priority="info">
+      <access readPrivilege="view"/>
+      <mandatoryConform/>
+      <field id="0" name="Mode" type="ModeEnum">
+        <mandatoryConform/>
+      </field>
+    </event>
+  </events>
+</cluster>

@@ -1,0 +1,150 @@
+# Application API (provisional, M2b)
+
+Status: provisional, 14.12.2026. Architecture open decision 6 is not closed; this is the smallest
+shape that runs a Dimmable Light against chip-tool, for review.
+
+## Shape
+
+```go
+n, _ := node.New(node.Config{Store: store, Clock: clock.Real(), Post: post, ...}) // Post: the loop
+go runLoop()                                     // Add and Remove wait for the loop
+
+env := n.Env(1)
+env.Driver = bus                                 // optional: one ordered driver for a shared bus (one CLU)
+lamp := devices.NewDimmableLight(env, devices.LightConfig{
+	SetOn:    func(on bool) error { return clu.Switch("CLU212345678.DOU0001", on) },
+	SetLevel: func(level uint8) error { return clu.Dim("CLU212345678.DIM0001", level) },
+})
+if err := n.Add(lamp.Endpoint); err != nil { ... } // from any goroutine but the loop's
+
+err = lamp.OnOff.Report(true)                    // state seen at the wall; any goroutine
+err = lamp.Level.Report(200)
+_ = n.Remove(1)                                  // stops it, deletes its stored state, PartsList changes
+```
+
+- **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
+  the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
+  of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
+  so a reused ID starts clean.
+- **Env** (`node.Env(id)`): the loop (`Post`), clock, store, change hook (`Changed`), where callbacks
+  run (`Go`), and the `Driver` ordering them. Without `node.Config.Post` the node takes no calls
+  from other goroutines: `Report` answers `endpoint.ErrNoLoop`. `Run` never blocks its caller (the
+  hand-off to `Post` happens on another goroutine), so a Report from the loop cannot deadlock.
+  After `Close` (node Close, Remove) no timer, output or Run gets through.
+- **Behaviors**: typed state with loop-only getters and setters named after the attributes,
+  `New(env, Config)` loading non-volatile attributes, `Stop()` ending timers.
+- **Outputs**: commands run on the loop; their effect leaves through outlets on one **Driver per
+  device**: callbacks run outside the loop, one at a time, in command order; a newer value of the
+  same output replaces a waiting one and moves to the end (after Off, the level restore reaches the
+  lamp before the off). Errors are logged.
+- **Command results** (decided 14.12.2026): a command is answered after the callbacks it drove
+  returned (`endpoint.Env.Command` over `im.Context.Defer`): SUCCESS when all returned nil, FAILURE
+  for an error (an `im.Status` error gives that status), TIMEOUT when they did not return within
+  `im.DefaultInvokeTimeout` (5 s). The request is acknowledged at once, so the controller does not
+  retransmit meanwhile. A failed value is reverted to the last confirmed one (the last value a
+  callback accepted, the start value or a `Report`) and subscribers see it; a failure is not
+  reverted when a newer value was sent since (that one decides). A command whose value was replaced
+  in the Driver before it ran is answered with the outcome of the value that replaced it. Level
+  transitions are answered at their start; a failing step stops the transition and reverts.
+- **Reports**: `Report(v)` sets the attribute without calling the output back. Level ignores the
+  current value and values it sent itself (echoes), and clamps to MinLevel..MaxLevel. On/Off resets
+  OnTime/OffWaitTime as for a level command.
+- **Persistence**: unchanged values are not rewritten; transition steps are written at most once per
+  `endpoint.SaveDelay` (2 s), settled values (end, Stop, Report, a new command) at once.
+
+## Open points for review
+
+1. ~~**Answer later.**~~ Decided 14.12.2026: answered after the application (see Command results).
+   `im` holds the response (`Context.Defer`, a `Deferred` completed on the loop), acknowledges the
+   request at once (CHIP `FlushAcksRightAwayOnSlowCommand`) and answers TIMEOUT at
+   `Config.InvokeTimeout` (5 s), below a CHIP client's response timeout (round trip + 2 s, about
+   10.5 s on a LAN). At most 4 waiting invokes per session and 16 in all; past them BUSY.
+2. **Reports.** Every change goes to `endpoint.Env.Changed(Change{Endpoint, Cluster, Attribute,
+   Quiet})`; `node.attributeChanged` marks non-quiet changes dirty in the report engine
+   (`im.Server.MarkDirty`); application servers are `im.DirtyReporter`s, so their data versions
+   (bumped on every change, quiet ones included) are not watched. Quiet marks countdowns and fade
+   steps (CHIP's AttributeChangeType::kQuiet). Add/Remove report endpoint 0's PartsList; Remove
+   marks the removed endpoint dirty, so concrete subscription paths into it report
+   UNSUPPORTED_ENDPOINT and wildcard ones stop including it.
+3. ~~Output errors~~: decided 14.12.2026, a failed callback reverts the attribute (see Command results).
+4. `devices` vs `bridge`: bridged lights need the same composition under an Aggregator with
+   Bridged Device Basic Information (M3).
+5. Fabric-scoped application state (scene tables) is dropped by `node` calling `RemoveFabric(uint8)`
+   on any cluster that has it.
+
+## Bridge (M3)
+
+```go
+br, _ := bridge.New(n, bridge.Config{})          // Aggregator on endpoint 1; waits for the loop
+
+env, _ := br.Env("CLU212345678.DOU0001")         // the device's endpoint: stored, or the next new one
+plug := devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{
+	SetOn: func(on bool) error { return clu.Switch("CLU212345678.DOU0001", on) },
+})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.DOU0001", Name: "Kitchen socket"}, plug.Endpoint)
+_ = plug.OnOff.Report(true)                      // state seen at the wall
+
+env, _ = br.Env("CLU212345678.ANA0001")
+t, _ := devices.NewTemperatureSensor(env, devices.SensorConfig{})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.ANA0001", Name: "Hall"}, t.Endpoint)
+_ = t.Measurement.Report(2150)                   // 21.50 °C
+
+env, _ = br.Env("CLU212345678.DIN0001")
+b, _ := devices.NewGenericSwitch(env, devices.SensorConfig{})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.DIN0001", Name: "Door button"}, b.Endpoint)
+_ = b.Switch.Click(1)                            // a click; Click(2) a double click, LongPress()
+
+_, _ = br.Prune()                                // after the start-up set: forget devices not declared
+_ = br.Rename("CLU212345678.DOU0001", "Socket")
+_ = br.SetReachable("CLU212345678.ANA0001", false) // the CLU does not answer
+_ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
+```
+
+- **Numbers** (decided 15.12.2026): a device keeps its endpoint number across restarts and
+  removals, forever with its UniqueID; a new device gets one above every number used before
+  (9.2.10), and a number is never given to another device. The application declares its set at
+  each start (Env + Add per device), then calls `Prune`.
+- **UniqueID attribute** (decided 15.12.2026): an HMAC-SHA-256 of the application's key under a
+  random salt stored with the bridge (32 hex characters): stable, reveals nothing of the key,
+  changes with a factory reset (9.13.5.3).
+- **Names** (decided 15.12.2026): `Device.Name` is NodeLabel; a label a controller wrote stays
+  until the application renames the device (a new `Device.Name` or `Rename`); `Config.OnRename`
+  hears about controller writes.
+- **Commands**: bridged devices answer like native ones (Command results above); a device with
+  Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
+- **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,
+  ReachableChanged) in the node's event log through `endpoint.Env.Events`, which `node.Env` fills.
+- Bridge methods wait for the loop, like `node.Add`; `Report` methods of the servers post and return.
+
+## Controller (M5)
+
+```go
+store, _ := storage.Dir("/var/lib/vclu/matter-controller")     // CA keys 0600
+ctrl, _ := controller.New(controller.Config{
+	Store:       store,
+	Attestation: controller.AttestationConfig{PAAs: paas},          // DirTrustStore(dir); AllowTestDevices for CHIP test devices
+})
+n, err := ctrl.Commission(ctx, controller.CommissionRequest{Code: "MT:Y.K90AFN00KA0648G00", Label: "Kitchen"})
+// err is a *controller.CommissionError naming the step; the node's fail-safe was disarmed
+
+node, _ := ctrl.Node(n.NodeID)                                   // a client.Node; CASE made and reused as needed
+_ = node.Toggle(ctx, 1)
+on, _ := node.OnOff(ctx, 1)
+lvl, _ := client.ReadAttribute(ctx, node, 1, levelcontrol.ID, uint32(levelcontrol.AttributeCurrentLevel), client.Nullable(client.DecodeUint8))
+sub, _ := node.Subscribe(ctx, req, client.SubscribeOptions{OnReport: f, Resubscribe: true}) // callbacks off the loop, in order
+
+w, _ := ctrl.OpenCommissioningWindow(ctx, n.NodeID, controller.WindowOptions{}) // w.QRCode, w.ManualCode for Apple/Google/HA
+_ = ctrl.RemoveNode(ctx, n.NodeID, controller.RemoveOptions{})               // RemoveFabric on the node, then forget
+```
+
+- **Commission** takes a QR or manual code (or a `Payload`: passcode and discriminator) and,
+  optionally, `Address` of a node in commissioning mode (no mDNS needed): that is how a phone
+  that did BLE and Wi-Fi hands a node over (Android's CommissioningService gives the address,
+  passcode and discriminator; iOS MatterSupport gives the onboarding payload of the window it
+  opened, found here by discriminator).
+- **Sessions**: CASE per node, found by operational mDNS (last known address as fallback),
+  resumed from stored records after a restart; a session that stops acknowledging is dropped
+  and the next call makes a new one. Reads retry once on a new session; invokes and writes
+  do not (not idempotent).
+- **Subscriptions** keep themselves alive: a lapse past max interval plus the round trip
+  resubscribes with CHIP's backoff and asks only for newer events.
