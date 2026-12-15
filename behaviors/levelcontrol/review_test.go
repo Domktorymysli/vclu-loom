@@ -1,6 +1,7 @@
 package levelcontrol
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -132,5 +133,35 @@ func TestReportAfterSentIsRealChange(t *testing.T) {
 		if !f.levelIs(v) {
 			t.Fatalf("after Report(%d): %v", v, f.s.CurrentLevel())
 		}
+	}
+}
+
+// A transition ends at its transition time, each level at its share of it, also when
+// the time does not divide by the steps (review 2026-12-16).
+func TestTransitionEndsOnTime(t *testing.T) {
+	f := base(t, Config{Lighting: true})
+	f.init(100)
+	f.mustInvoke(lc.CommandMoveToLevel, mtl(103, ds(10), 0, 0)) // 3 steps in 1 s
+	var at []time.Duration
+	last := uint8(100)
+	for ms := time.Millisecond; ms <= 2*time.Second && f.s.TransitionActive(); ms += time.Millisecond {
+		f.clk.Advance(time.Millisecond)
+		if v, _ := f.s.CurrentLevel().Get(); v != last {
+			at, last = append(at, ms), v
+		}
+	}
+	want := []time.Duration{334 * time.Millisecond, 667 * time.Millisecond, time.Second}
+	if !slices.Equal(at, want) || last != 103 || f.s.TransitionActive() {
+		t.Errorf("levels changed at %v (want %v), level %d, active %v", at, want, last, f.s.TransitionActive())
+	}
+	// Step down 10 in 0.7 s.
+	f.mustInvoke(lc.CommandStep, &lc.StepRequest{StepMode: lc.StepModeDown, StepSize: 10, TransitionTime: ds(7)})
+	f.clk.Advance(699 * time.Millisecond)
+	if !f.levelIs(94) || !f.s.TransitionActive() {
+		t.Errorf("at 699 ms: %v", f.s.CurrentLevel())
+	}
+	f.clk.Advance(time.Millisecond)
+	if !f.levelIs(93) || f.s.TransitionActive() {
+		t.Errorf("at 700 ms: %v, active %v", f.s.CurrentLevel(), f.s.TransitionActive())
 	}
 }
