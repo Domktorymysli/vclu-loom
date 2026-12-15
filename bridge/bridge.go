@@ -338,13 +338,19 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 		if !e.HasDeviceType(BridgedNode.ID) {
 			e.Types = append(e.Types, BridgedNode)
 		}
+		// Increased before anything is exposed: a failure leaves nothing to undo.
+		first := !r.Active
+		if first {
+			if err := b.n.ConfigurationChanged(); err != nil {
+				return err
+			}
+		}
 		bd = newBridged(d.UniqueID, e, info)
 		if err := b.n.Attach(e.ID, bd); err != nil {
 			return err
 		}
 		// Stored only once attached: an Active record of a device that never appeared
 		// would let Prune delete the state of whatever holds its endpoint.
-		first := !r.Active
 		saved := *r
 		r.Active, r.Name = true, d.Name
 		if err := b.save(r); err != nil {
@@ -354,9 +360,6 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 		}
 		b.present[d.UniqueID] = bd
 		b.partsChanged()
-		if first {
-			return b.n.ConfigurationChanged()
-		}
 		return nil
 	})
 	if err != nil {

@@ -42,10 +42,11 @@ func newRig(t *testing.T, cfg bridge.Config) *rig {
 	return r
 }
 
-// faultyStore fails Keys on demand.
+// faultyStore fails Keys, and Set of one key, on demand.
 type faultyStore struct {
 	*storage.Memory
 	failKeys bool
+	failSet  string
 }
 
 var errDisk = errors.New("disk error")
@@ -55,6 +56,13 @@ func (s *faultyStore) Keys() ([]string, error) {
 		return nil, errDisk
 	}
 	return s.Memory.Keys()
+}
+
+func (s *faultyStore) Set(k string, v []byte) error {
+	if k == s.failSet {
+		return errDisk
+	}
+	return s.Memory.Set(k, v)
 }
 
 // start (re)starts the node and the bridge over the same store.
@@ -499,5 +507,32 @@ func TestRemoveStorageFailure(t *testing.T) {
 	}
 	if got := r.plug("a", "A"); got != ep {
 		t.Errorf("re-added on endpoint %d, want %d", got, ep)
+	}
+}
+
+// An Add whose ConfigurationVersion cannot be stored exposes nothing: a retry with
+// the same endpoint succeeds (review 2026-12-16).
+func TestAddConfigVersionFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	env, err := r.b.Env("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Go = func(f func()) { f() }
+	p := devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{})
+	r.store.failSet = "basic-configversion"
+	if bd, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); !errors.Is(err, errDisk) || bd != nil {
+		t.Fatalf("Add: %v %v", bd, err)
+	}
+	if d := r.b.Devices(); len(d) != 0 || r.n.Clusters(p.ID) != nil {
+		t.Fatalf("after the failed Add: devices %v, endpoint attached %v", d, r.n.Clusters(p.ID) != nil)
+	}
+	r.store.failSet = ""
+	v := r.configVersion()
+	if _, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if r.configVersion() != v+1 || !slices.Contains(r.list(1, desc.AttributePartsList), uint64(p.ID)) {
+		t.Errorf("retry: ConfigurationVersion %d (want %d), PartsList %v", r.configVersion(), v+1, r.list(1, desc.AttributePartsList))
 	}
 }
