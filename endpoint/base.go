@@ -312,7 +312,10 @@ func (o *Outlet[T]) run(c *outCall[T]) {
 	o.queued = nil
 	v, seq, waiters := c.v, c.seq, c.waiters
 	o.mu.Unlock()
-	err := o.fn(v)
+	err := ErrClosed // the endpoint went away while the value waited: the command fails
+	if !o.env.Closed() {
+		err = o.fn(v)
+	}
 	o.env.toLoop(func() { o.done(v, seq, waiters, err) })
 }
 
