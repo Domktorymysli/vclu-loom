@@ -30,16 +30,31 @@ import (
 // that survives restarts.
 type rig struct {
 	t     *testing.T
-	store *storage.Memory
+	store *faultyStore
 	n     *node.Node
 	b     *bridge.Bridge
 	cfg   bridge.Config
 }
 
 func newRig(t *testing.T, cfg bridge.Config) *rig {
-	r := &rig{t: t, store: storage.NewMemory(), cfg: cfg}
+	r := &rig{t: t, store: &faultyStore{Memory: storage.NewMemory()}, cfg: cfg}
 	r.start()
 	return r
+}
+
+// faultyStore fails Keys on demand.
+type faultyStore struct {
+	*storage.Memory
+	failKeys bool
+}
+
+var errDisk = errors.New("disk error")
+
+func (s *faultyStore) Keys() ([]string, error) {
+	if s.failKeys {
+		return nil, errDisk
+	}
+	return s.Memory.Keys()
 }
 
 // start (re)starts the node and the bridge over the same store.
@@ -463,5 +478,26 @@ func TestLoadSkipsTakenEndpoints(t *testing.T) {
 	}
 	if got := r.plug("new", "New"); got == 5 || got == 1 {
 		t.Errorf("new device on endpoint %d", got)
+	}
+}
+
+// A Remove whose storage cleanup fails still takes the device away: it is gone from
+// the bridge and the PartsLists, and it can be added again (review 2026-12-16).
+func TestRemoveStorageFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	r.store.failKeys = true
+	if err := r.b.Remove("a"); !errors.Is(err, errDisk) {
+		t.Fatalf("Remove: %v", err)
+	}
+	r.store.failKeys = false
+	if d := r.b.Devices(); len(d) != 0 || slices.Contains(r.list(1, desc.AttributePartsList), uint64(ep)) {
+		t.Fatalf("devices %v, PartsList %v", d, r.list(1, desc.AttributePartsList))
+	}
+	if err := r.b.Remove("a"); !errors.Is(err, bridge.ErrUnknown) {
+		t.Errorf("second Remove: %v", err)
+	}
+	if got := r.plug("a", "A"); got != ep {
+		t.Errorf("re-added on endpoint %d, want %d", got, ep)
 	}
 }

@@ -366,22 +366,18 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 }
 
 // Remove takes a device away: its endpoint and stored state go, its number stays
-// with its UniqueID and is never given to another device.
+// with its UniqueID and is never given to another device. A storage error is
+// returned, but the device is removed and can be added again.
 func (b *Bridge) Remove(uniqueID string) error {
 	return b.n.Do(func() error {
 		bd := b.present[uniqueID]
 		if bd == nil {
 			return ErrUnknown
 		}
-		if err := b.n.Detach(bd.ID); err != nil {
-			return err
-		}
+		err := b.n.Detach(bd.ID) // the endpoint is gone also when its state could not be deleted
 		delete(b.present, uniqueID)
 		b.partsChanged()
-		if err := b.retire(b.known[uniqueID]); err != nil {
-			return err
-		}
-		return b.n.ConfigurationChanged()
+		return errors.Join(err, b.retire(b.known[uniqueID]), b.n.ConfigurationChanged())
 	})
 }
 

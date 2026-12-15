@@ -298,8 +298,8 @@ func (n *Node) Add(e *endpoint.Endpoint) error {
 }
 
 // Remove stops an application endpoint, deletes its stored state (attributes,
-// scene tables) so a reused ID starts clean, and updates PartsList. Like Add, it
-// waits for the loop. Application servers log no events, so none are dropped.
+// scene tables) so a reused ID starts clean, and updates PartsList; an error deleting
+// the state leaves the endpoint removed. Like Add, it waits for the loop. Application servers log no events, so none are dropped.
 func (n *Node) Remove(id uint16) error {
 	return n.Do(func() error { return n.Detach(id) })
 }
@@ -328,14 +328,12 @@ func (n *Node) Detach(id uint16) error {
 	e.Stop()
 	delete(n.apps, id)
 	delete(n.endpoints, id)
-	if err := DeleteState(n.cfg.Store, id); err != nil {
-		return err
-	}
 	n.partsChanged()
 	// Subscriptions with a concrete path into the endpoint report its status next
 	// (UNSUPPORTED_ENDPOINT); wildcard ones no longer expand to it.
 	n.server.MarkDirty(im.AttributePath{Endpoint: dm.Some(id)})
-	return nil
+	// The endpoint is gone even when its stored state cannot be deleted.
+	return DeleteState(n.cfg.Store, id)
 }
 
 // DeleteState deletes what endpoint id stored (attributes, scene tables).
