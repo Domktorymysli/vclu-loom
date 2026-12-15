@@ -199,6 +199,7 @@ func (s *Server) report(level uint8) {
 	if s.echo(level) {
 		return
 	}
+	s.sent = dm.Optional[uint8]{} // a real change: a later report of the sent level is real too
 	s.stopTransition()
 	s.current = dm.NonNull(level)
 	s.reportLevel(true)

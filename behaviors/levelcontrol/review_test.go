@@ -110,3 +110,27 @@ func TestStop(t *testing.T) {
 		t.Error("fade ran after Stop")
 	}
 }
+
+// Only the confirmation of what was sent is an echo: a wall switch returning to that
+// level later is a real change (review 2026-12-16).
+func TestReportAfterSentIsRealChange(t *testing.T) {
+	f := base(t, Config{Lighting: true})
+	f.init(10)
+	f.mustInvoke(lc.CommandMoveToLevel, mtl(100, ds(0), 0, 0))
+	for _, v := range []uint8{50, 100} {
+		if err := f.s.Report(v); err != nil {
+			t.Fatal(err)
+		}
+		if !f.levelIs(v) {
+			t.Fatalf("after Report(%d): %v", v, f.s.CurrentLevel())
+		}
+	}
+	// The echo first, then the wall switch.
+	f.mustInvoke(lc.CommandMoveToLevel, mtl(200, ds(0), 0, 0))
+	for _, v := range []uint8{200, 50, 200} {
+		_ = f.s.Report(v)
+		if !f.levelIs(v) {
+			t.Fatalf("after Report(%d): %v", v, f.s.CurrentLevel())
+		}
+	}
+}
