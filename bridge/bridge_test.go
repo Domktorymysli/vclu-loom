@@ -42,11 +42,11 @@ func newRig(t *testing.T, cfg bridge.Config) *rig {
 	return r
 }
 
-// faultyStore fails Keys, and Set of one key, on demand.
+// faultyStore fails Keys, and Set of the keys failSet names, on demand.
 type faultyStore struct {
 	*storage.Memory
 	failKeys bool
-	failSet  string
+	failSet  func(key string) bool
 }
 
 var errDisk = errors.New("disk error")
@@ -59,7 +59,7 @@ func (s *faultyStore) Keys() ([]string, error) {
 }
 
 func (s *faultyStore) Set(k string, v []byte) error {
-	if k == s.failSet {
+	if s.failSet != nil && s.failSet(k) {
 		return errDisk
 	}
 	return s.Memory.Set(k, v)
@@ -520,19 +520,44 @@ func TestAddConfigVersionFailure(t *testing.T) {
 	}
 	env.Go = func(f func()) { f() }
 	p := devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{})
-	r.store.failSet = "basic-configversion"
+	r.store.failSet = func(k string) bool { return k == "basic-configversion" }
 	if bd, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); !errors.Is(err, errDisk) || bd != nil {
 		t.Fatalf("Add: %v %v", bd, err)
 	}
 	if d := r.b.Devices(); len(d) != 0 || r.n.Clusters(p.ID) != nil {
 		t.Fatalf("after the failed Add: devices %v, endpoint attached %v", d, r.n.Clusters(p.ID) != nil)
 	}
-	r.store.failSet = ""
+	r.store.failSet = nil
 	v := r.configVersion()
 	if _, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	if r.configVersion() != v+1 || !slices.Contains(r.list(1, desc.AttributePartsList), uint64(p.ID)) {
 		t.Errorf("retry: ConfigurationVersion %d (want %d), PartsList %v", r.configVersion(), v+1, r.list(1, desc.AttributePartsList))
+	}
+}
+
+// A Prune that fails part way still increases ConfigurationVersion for the devices it
+// removed (review 2026-12-16).
+func TestPrunePartialFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	r.plug("a", "A")
+	r.plug("b", "B")
+	r.start()
+	v := r.configVersion()
+	retired := 0
+	r.store.failSet = func(k string) bool {
+		if strings.HasPrefix(k, "bridge.dev.") {
+			retired++
+			return retired > 1 // the second record cannot be retired
+		}
+		return false
+	}
+	gone, err := r.b.Prune()
+	if !errors.Is(err, errDisk) || len(gone) != 1 {
+		t.Fatalf("Prune: %v %v", gone, err)
+	}
+	if got := r.configVersion(); got != v+1 {
+		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
 	}
 }

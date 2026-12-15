@@ -395,22 +395,24 @@ func (b *Bridge) retire(r *record) error {
 func (b *Bridge) Prune() ([]string, error) {
 	var gone []string
 	err := b.n.Do(func() error {
+		var err error
 		for uid, r := range b.known {
 			if !r.Active || b.present[uid] != nil {
 				continue
 			}
-			if err := node.DeleteState(b.store, r.EP); err != nil {
-				return err
+			if err = node.DeleteState(b.store, r.EP); err != nil {
+				break
 			}
-			if err := b.retire(r); err != nil {
-				return err
+			if err = b.retire(r); err != nil {
+				break
 			}
 			gone = append(gone, uid)
 		}
 		if len(gone) == 0 {
-			return nil
+			return err
 		}
-		return b.n.ConfigurationChanged()
+		// The devices removed before a failure count too.
+		return errors.Join(err, b.n.ConfigurationChanged())
 	})
 	slices.Sort(gone)
 	return gone, err
