@@ -14,7 +14,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the embedded files from the vendored sources")
 
-const examples = "../../third_party/connectedhomeip/credentials-examples"
+const examples = "../third_party/connectedhomeip/credentials-examples"
 
 // The embedded files are the arrays of connectedhomeip src/credentials/examples at 3e201930.
 func TestMatchesCHIPExamples(t *testing.T) {
@@ -53,7 +53,7 @@ func TestMatchesCHIPExamples(t *testing.T) {
 // the CD verifies with the test CD signing key and names 0xFFF1/0x8000 (spec 6.2.3.1).
 func TestAttestationVerifies(t *testing.T) {
 	paas := cert.PAAStore{}
-	paa, err := os.ReadFile("../../third_party/connectedhomeip/credentials/paa-root-certs/Chip-Test-PAA-FFF1-Cert.der")
+	paa, err := os.ReadFile("../third_party/connectedhomeip/credentials/paa-root-certs/Chip-Test-PAA-FFF1-Cert.der")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAttestationVerifies(t *testing.T) {
 	}
 	testKid, _ := v.Get("gCdSigningKey001Kid")
 	testKey, _ := v.Get("gCdSigningKey001PubkeyBytes")
-	pemBytes, err := os.ReadFile("../../third_party/connectedhomeip/credentials/certification-declaration/Chip-Test-CD-Signing-Cert.pem")
+	pemBytes, err := os.ReadFile("../third_party/connectedhomeip/credentials/certification-declaration/Chip-Test-CD-Signing-Cert.pem")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,17 +87,18 @@ func TestAttestationVerifies(t *testing.T) {
 	if err := cdKeys.Add(testKid.Data, testKey.Data); err != nil {
 		t.Fatal(err)
 	}
+	att := Attestation() // what a node.Config takes
 	nonce, challenge := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 16)
-	elements, err := (&cert.AttestationElements{CertificationDeclaration: CD(), AttestationNonce: nonce}).Encode()
+	elements, err := (&cert.AttestationElements{CertificationDeclaration: att.CD, AttestationNonce: nonce}).Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, err := Key().Sign(cert.TBS(elements, challenge))
+	sig, err := att.Key.Sign(cert.TBS(elements, challenge))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cert.VerifyAttestation(cert.AttestationInfo{Elements: elements, Challenge: challenge, Signature: sig,
-		DAC: DAC(), PAI: PAI(), Nonce: nonce, VendorID: VendorID, ProductID: ProductID}, paas, cdKeys); err != nil {
+		DAC: att.DAC, PAI: att.PAI, Nonce: nonce, VendorID: VendorID, ProductID: ProductID}, paas, cdKeys); err != nil {
 		t.Fatal(err)
 	}
 }

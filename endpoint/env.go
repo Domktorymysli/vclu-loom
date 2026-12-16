@@ -56,8 +56,11 @@ type Env struct {
 	// Driver orders the application callbacks; nil: one per Env (per device). Share one
 	// across endpoints for a shared bus. Set it before creating the servers.
 	Driver *Driver
-	Rand   io.Reader // data version seeds; nil is crypto/rand
-	Logf   func(format string, args ...any)
+	// Bridged marks a bridged device (9.12): its own state stands, so creating the servers
+	// neither drives outputs nor applies StartUp* attributes; the application reports the state.
+	Bridged bool
+	Rand    io.Reader // data version seeds; nil is crypto/rand
+	Logf    func(format string, args ...any)
 	// Events is the node's event log (7.14) for the servers' events; nil drops them.
 	Events *im.EventStore
 

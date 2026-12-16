@@ -22,10 +22,10 @@ import (
 	"github.com/Domktorymysli/vclu-loom/behaviors/root"
 	"github.com/Domktorymysli/vclu-loom/clock"
 	gd "github.com/Domktorymysli/vclu-loom/clusters/generaldiagnostics"
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
-	"github.com/Domktorymysli/vclu-loom/internal/devcreds"
 	"github.com/Domktorymysli/vclu-loom/mdns"
 	"github.com/Domktorymysli/vclu-loom/node"
 	"github.com/Domktorymysli/vclu-loom/onboarding"
@@ -125,7 +125,7 @@ func run(listen, dir string, passcode uint32, discriminator uint16, iface string
 		Info: root.BasicInfo{VendorName: "vclu-loom", VendorID: devcreds.VendorID, ProductName: "loom test device",
 			ProductID: devcreds.ProductID, HardwareVersionString: "dev", SoftwareVersion: 1, SoftwareVersionString: "0.1-dev",
 			UniqueID: "loom-dut"},
-		Att:       root.Attestation{DAC: devcreds.DAC(), PAI: devcreds.PAI(), CD: devcreds.CD(), Key: devcreds.Key()},
+		Att:       devcreds.Attestation(),
 		Interface: iface, NetworkInterfaces: netInterfaces(iface), BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Logf: logf,
 		OnAttributeChanged: func(c endpoint.Change) {
 			if !c.Quiet {

@@ -12,11 +12,11 @@ import (
 	bi "github.com/Domktorymysli/vclu-loom/clusters/basicinformation"
 	gc "github.com/Domktorymysli/vclu-loom/clusters/generalcommissioning"
 	oc "github.com/Domktorymysli/vclu-loom/clusters/operationalcredentials"
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/fabric"
 	"github.com/Domktorymysli/vclu-loom/im"
 	"github.com/Domktorymysli/vclu-loom/internal/chipvec"
-	"github.com/Domktorymysli/vclu-loom/internal/devcreds"
 	"github.com/Domktorymysli/vclu-loom/internal/stacktest"
 	"github.com/Domktorymysli/vclu-loom/internal/testca"
 	"github.com/Domktorymysli/vclu-loom/node"
@@ -53,6 +53,8 @@ type rig struct {
 	devCfg node.Config
 	conn   transport.Conn
 	setup  func(*node.Node) // adds application endpoints at each start
+	fid    uint64           // fabric ID commission and caseSession use (fabricID)
+	index  uint8            // fabric index AddNOC is expected to give (1)
 }
 
 func info() root.BasicInfo {
@@ -64,9 +66,9 @@ func newRig(t *testing.T, opts ...func(*node.Config)) *rig { return newRigWith(t
 
 func newRigWith(t *testing.T, setup func(*node.Node), opts ...func(*node.Config)) *rig {
 	w := stacktest.New(t)
-	r := &rig{t: t, w: w, ctrl: w.Node("fe80::c"), store: storage.NewMemory(), setup: setup}
+	r := &rig{t: t, w: w, ctrl: w.Node("fe80::c"), store: storage.NewMemory(), setup: setup, fid: fabricID, index: 1}
 	r.devCfg = node.Config{Store: r.store, Clock: w.Clock, Info: info(),
-		Att:      root.Attestation{DAC: devcreds.DAC(), PAI: devcreds.PAI(), CD: devcreds.CD(), Key: devcreds.Key()},
+		Att:      devcreds.Attestation(),
 		Passcode: stacktest.Passcode, Discriminator: 3840, Salt: stacktest.Salt,
 		Logf: func(f string, a ...any) { r.logs = append(r.logs, f) }}
 	for _, o := range opts {
@@ -269,7 +271,7 @@ func (r *rig) commission() testca.Chain {
 	if err != nil {
 		t.Fatalf("NOCSR: %v", err)
 	}
-	noc, err := r.ca.NOC(fabricID, deviceNode, nil, opKey)
+	noc, err := r.ca.NOC(r.fid, deviceNode, nil, opKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +284,7 @@ func (r *rig) commission() testca.Chain {
 	var nr oc.NOCResponse
 	r.response(r.invoke(r.pase, oc.ID, uint32(oc.CommandAddNOC), &oc.AddNOCRequest{NOCValue: nocTLV, ICACValue: dm.Some(icac),
 		IPKValue: make([]byte, 16), CaseAdminSubject: adminNode, AdminVendorId: adminVendor}, false), &nr)
-	if nr.StatusCode != oc.NodeOperationalCertStatusOK || nr.FabricIndex.Or(0) != 1 {
+	if nr.StatusCode != oc.NodeOperationalCertStatusOK || nr.FabricIndex.Or(0) != dm.FabricIndex(r.index) {
 		t.Fatalf("AddNOC: %+v", nr)
 	}
 	return testca.Chain{RCAC: rcac, ICAC: icac, NOC: nocTLV}
@@ -294,7 +296,7 @@ func (r *rig) caseSession() (*session.Secure, error) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	chain, err := r.ca.Issue(fabricID, adminNode)
+	chain, err := r.ca.Issue(r.fid, adminNode)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -22,6 +22,10 @@ err = lamp.Level.Report(200)
 _ = n.Remove(1)                                  // stops it, deletes its stored state, PartsList changes
 ```
 
+- **Attestation**: `node.Config.Att` takes the device's DAC, PAI, key and CD. For development,
+  `devcreds.Attestation()` gives connectedhomeip's public 0xFFF1/0x8000 test set (BasicInfo and
+  the onboarding payload use `devcreds.VendorID`/`ProductID`): test only, Apple Home shows the
+  accessory as uncertified, Google Home needs a developer project for that VID/PID.
 - **Loop**: the node runs on one goroutine, fed by `Config.Post` and `Receive`. On it run
   `Config.OnAttributeChanged`, `Config.Logf` (also during `New`), the `Advertiser`, and functions
   queued with `Env.Run`; they must not block. `node.Do`, and what uses it (`Add`, `Remove`, bridge
@@ -31,6 +35,11 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
   `Config.WindowTimeout` (15 minutes by default; 5.4.2.3.1 allows 3 to 15). The application
   re-opens it on a user action with `OpenCommissioningWindow(0)`, also after 20 failed PASE
   attempts closed it.
+- **Fabrics**: `RemoveFabric(index)` (any goroutine, waits for the loop) removes a paired
+  ecosystem as its RemoveFabric command would: Leave event, ACL, group keys, scenes, events,
+  sessions and subscriptions of that fabric; the others stay. After the last one the window
+  stays closed until `OpenCommissioningWindow`. `Fabrics()` and `Sessions()` are loop-only, for reading.
+  Called from a callback during a command of that fabric, the command gets no answer (its session goes).
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
@@ -121,6 +130,11 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
 - **Names** (decided 15.12.2026): `Device.Name` is NodeLabel; a label a controller wrote stays
   until the application renames the device (a new `Device.Name` or `Rename`); `Config.OnRename`
   hears about controller writes.
+- **Outputs at creation**: a native light drives its outputs with the stored value (after
+  StartUpOnOff/StartUpCurrentLevel) when built, as a lamp at power-up. A device built on
+  `br.Env` is bridged (`endpoint.Env.Bridged`): nothing reaches its callbacks until a command,
+  StartUp* are not applied, the stored value shows until the application's `Report`. `Report` the
+  real state right after `Add`: until then a command equal to the stored value does not reach the callback.
 - **Commands**: bridged devices answer like native ones (Command results above); a device with
   Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,

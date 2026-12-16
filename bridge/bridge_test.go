@@ -17,8 +17,10 @@ import (
 	bi "github.com/Domktorymysli/vclu-loom/clusters/basicinformation"
 	brbinfo "github.com/Domktorymysli/vclu-loom/clusters/bridgeddevicebasicinformation"
 	desc "github.com/Domktorymysli/vclu-loom/clusters/descriptor"
+	lc "github.com/Domktorymysli/vclu-loom/clusters/levelcontrol"
 	"github.com/Domktorymysli/vclu-loom/clusters/onoff"
 	"github.com/Domktorymysli/vclu-loom/devices"
+	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	et "github.com/Domktorymysli/vclu-loom/endpoint/endpointtest"
 	"github.com/Domktorymysli/vclu-loom/im"
@@ -650,5 +652,79 @@ func TestActiveStateSurvivesRestart(t *testing.T) {
 	}
 	if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || !on {
 		t.Errorf("OnOff after restart %v %v, want true", on, err)
+	}
+}
+
+// Creating a bridged device never drives its outputs: the bridged device keeps its own
+// state (9.12.4.1 forwards commands only), StartUpOnOff and StartUpCurrentLevel are the
+// bridged device's power-up, not the bridge's; the application reports what it sees.
+func TestCreationDoesNotDriveOutputs(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	var calls []string
+	add := func() (plug, lamp uint16) {
+		env, err := r.b.Env("plug")
+		if err != nil {
+			t.Fatal(err)
+		}
+		env.Go = func(f func()) { f() }
+		p := devices.NewOnOffLight(env, devices.OnOffConfig{
+			SetOn: func(on bool) error { calls = append(calls, fmt.Sprint("plug on ", on)); return nil }})
+		if _, err := r.b.Add(bridge.Device{UniqueID: "plug", Name: "Plug"}, p.Endpoint); err != nil {
+			t.Fatal(err)
+		}
+		if env, err = r.b.Env("lamp"); err != nil {
+			t.Fatal(err)
+		}
+		env.Go = func(f func()) { f() }
+		l := devices.NewDimmableLight(env, devices.LightConfig{
+			SetOn:    func(on bool) error { calls = append(calls, fmt.Sprint("lamp on ", on)); return nil },
+			SetLevel: func(v uint8) error { calls = append(calls, fmt.Sprint("lamp level ", v)); return nil }})
+		if _, err := r.b.Add(bridge.Device{UniqueID: "lamp", Name: "Lamp"}, l.Endpoint); err != nil {
+			t.Fatal(err)
+		}
+		return p.ID, l.ID
+	}
+	plug, lamp := add()
+	if len(calls) != 0 {
+		t.Fatalf("first creation drove outputs: %v", calls)
+	}
+	for _, ep := range []uint16{plug, lamp} {
+		if _, err := et.Invoke(r.cluster(ep, onoff.ID), uint32(onoff.CommandOn), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := et.WriteUint(r.cluster(ep, onoff.ID), uint32(onoff.AttributeStartUpOnOff), uint64(onoff.StartUpOnOffToggle)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mtl := &lc.MoveToLevelRequest{Level: 200, TransitionTime: dm.NonNull[uint16](0)}
+	if _, err := et.Invoke(r.cluster(lamp, lc.ID), uint32(lc.CommandMoveToLevel), mtl); err != nil {
+		t.Fatal(err)
+	}
+	if err := et.WriteUint(r.cluster(lamp, lc.ID), uint32(lc.AttributeStartUpCurrentLevel), 50); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+
+	r.start()
+	if p, l := add(); p != plug || l != lamp {
+		t.Fatalf("re-added on %d, %d", p, l)
+	}
+	if len(calls) != 0 {
+		t.Errorf("restart drove outputs: %v", calls)
+	}
+	for _, ep := range []uint16{plug, lamp} {
+		if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || !on {
+			t.Errorf("endpoint %d OnOff %v %v, want the stored true", ep, on, err)
+		}
+	}
+	if v, _, err := et.ReadUint(r.cluster(lamp, lc.ID), uint32(lc.AttributeCurrentLevel)); err != nil || v != 200 {
+		t.Errorf("CurrentLevel %d %v, want the stored 200", v, err)
+	}
+	// A command still reaches the output.
+	if _, err := et.Invoke(r.cluster(plug, onoff.ID), uint32(onoff.CommandOff), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(calls, []string{"plug on false"}) {
+		t.Errorf("Off drove %v", calls)
 	}
 }

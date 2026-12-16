@@ -17,6 +17,7 @@ Basic Information (the cluster itself: `behaviors/bridgedinfo`); Device Library 
 | 9.13.5.2, 9.13.7.2 Reachable and ReachableChanged | TestReachable |
 | Prune of devices not declared again; errors and limits | TestPrune, TestErrors, TestAggregatorEndpoint |
 | a failed Add stores nothing Active; records on the Aggregator's or a shared endpoint are skipped at load, so Prune never deletes a live endpoint's state | TestAddFailureStoresNothing, TestLoadSkipsTakenEndpoints |
+| 9.12.4.1 the bridge forwards commands; creating or restoring a bridged light drives no output and applies no StartUp* attribute, a command still does | TestCreationDoesNotDriveOutputs |
 | 100 Dimmable Lights: bounded allocation and live heap per device | TestHundredDevices |
 
 Over the whole stack in memory (`node/bridge_test.go`, a commissioned node and a controller over CASE):
@@ -46,4 +47,5 @@ Interop with chip-tool: `contract/m3-bridge`.
 | Aggregator | | endpoint 1 unless `Config.Aggregator`; stored at the first start; native endpoints of the application go below it | |
 | Commands to an unreachable device | 9.13.5.2: Reachable only tells a client that communication might fail; nothing about refusing. connectedhomeip bridge-app (examples/bridge-app/linux/main.cpp:583, `emberAfExternalAttributeWriteCallback`) answers FAILURE when the device is not reachable | FAILURE at once for every command of the device's clusters; reads and attribute writes pass | no callback that is known to hang until the 5 s timeout; the controller learns at once |
 | Identify on the Aggregator, Actions cluster (EndpointLists, rooms) | SHOULD (9.12.2.5, 9.12.2.1) | not served | later |
+| Outputs at creation | StartUpOnOff and StartUpCurrentLevel set the state at a device's power-up; connectedhomeip bridge-app keeps bridged state in the application (`main.cpp:90-98`, external attribute storage) and has no start-up behaviour | `Env` marks the endpoint `Bridged`: On/Off and Level Control load the stored value but neither drive the output nor apply StartUp* at creation; the attributes stay readable and writable | a bridge start is not the bridged device's power-up: it would switch every exposed lamp; the application reports the real state |
 | Power Source | 9.12.2.3: only when known | not served | vclu does not know mains/battery state |
