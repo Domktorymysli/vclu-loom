@@ -42,7 +42,7 @@ func (b *Base) MarksDirty() bool { return true }
 // Notify bumps the data version and tells the report engine.
 func (b *Base) Notify(attr uint32, quiet bool) {
 	b.version++
-	if b.Env.Changed != nil {
+	if b.Env.Changed != nil && !b.Env.Closed() { // removed meanwhile (Remove from the change hook)
 		b.Env.Changed(Change{Endpoint: b.Env.Endpoint, Cluster: b.cluster, Attribute: attr, Quiet: quiet})
 	}
 }
@@ -88,6 +88,9 @@ func (b *Base) Load(attr uint32) ([]byte, bool) {
 // Save persists an attribute value now, unless it is what is stored already.
 func (b *Base) Save(attr uint32, v []byte) error {
 	delete(b.pending, attr)
+	if b.Env.Closed() { // the endpoint was removed (its state deleted) while this ran
+		return nil
+	}
 	if s, ok := b.saved[attr]; ok && s == string(v) {
 		return nil
 	}
