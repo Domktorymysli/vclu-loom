@@ -27,6 +27,10 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
   queued with `Env.Run`; they must not block. `node.Do`, and what uses it (`Add`, `Remove`, bridge
   methods), runs at once when called from them; called from the loop goroutine outside the node's
   code (the application's own select) it deadlocks.
+- **Commissioning window**: opened at start while the node has no fabric, for
+  `Config.WindowTimeout` (15 minutes by default; 5.4.2.3.1 allows 3 to 15). The application
+  re-opens it on a user action with `OpenCommissioningWindow(0)`, also after 20 failed PASE
+  attempts closed it.
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,

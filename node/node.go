@@ -83,7 +83,8 @@ type Config struct {
 	Advertiser        Advertiser // nil: NopAdvertiser
 	// BuildTime is the firmware build time, the initial Last Known Good Time (3.5.6.1).
 	BuildTime time.Time
-	// WindowTimeout bounds the commissioning window opened when the node has no fabric; 0: open until commissioned.
+	// WindowTimeout bounds the commissioning window opened when the node has no fabric:
+	// 3 to 15 minutes (5.4.2.3.1), 0 is DefaultWindowTimeout. OpenCommissioningWindow opens another.
 	WindowTimeout time.Duration
 	// Logf, when set, gets a line for each lifecycle event; never secrets.
 	Logf func(format string, args ...any)
@@ -142,6 +143,10 @@ func New(cfg Config) (*Node, error) {
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
+	}
+	var err error
+	if cfg.WindowTimeout, err = windowTimeout(cfg.WindowTimeout); err != nil {
+		return nil, err
 	}
 	if cfg.Iterations == 0 {
 		cfg.Iterations = 1000

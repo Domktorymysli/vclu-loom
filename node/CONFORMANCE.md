@@ -17,6 +17,7 @@ followed by CASE and a read. The interop check against chip-tool itself is `cont
 | 5.5 step 6, 11.10.7.2, 11.18.6.1/5/8/13 errors: FAILSAFE_REQUIRED, MissingCsr, InvalidNOC, InvalidPublicKey, CONSTRAINT_ERROR, INVALID_COMMAND | TestSpecCommissioningErrors |
 | 11.10.7.2 BusyWithOtherAdmin; 11.19.8.2-3 open and revoke a basic window (timed); 9.10.6.1 ACL read; 11.18.6.12 RemoveFabric of the accessing fabric | TestSpecAfterCommissioning |
 | 5.5.1 / CM100 20 failed PASE attempts counted across responders of one window (securechannel requirement on the node) | TestSpecPASEFailuresCarried |
+| 5.4.2.3.1 the window opened at start closes after 15 minutes; timeouts outside 3 to 15 minutes refused; a window re-opened after 20 failed attempts starts a fresh count | TestSpecInitialWindowTimeout, TestWindowTimeoutBounds, TestReopenWindowAfterPASEFailures |
 | wildcard read of endpoint 0: every cluster answers | TestSpecReadRootEndpoint |
 | 11.1.6.1 StartUp after boot, 7.14.1.1 its number grows across a restart, 8.5 a NodeLabel write from another CASE session reported to a subscriber (min 1, max 10) and liveness at the max interval, 9.10.9.1 AccessControlEntryChanged for the writer's fabric, 11.1.6.2 ShutDown sent to an urgent subscriber at `Close`, 11.1.6.3 Leave on RemoveFabric, the fabric's subscriptions and fabric-sensitive events gone | TestSpecNodeEventsAndSubscriptions |
 | Dimmable Light on endpoint 1 (`devices`): Descriptor of 0 and 1 (TC_DESC_2_1 1a/1b) | TestLightDescriptor |
@@ -33,7 +34,7 @@ followed by CASE and a read. The interop check against chip-tool itself is `cont
 
 | Where | Spec / CHIP | Us | Why |
 |---|---|---|---|
-| Commissioning window at start | 5.4.2.3: SHALL be open when not commissioned, at least 3 minutes | open while the node has no fabric, until commissioned unless `Config.WindowTimeout` | a headless test device |
+| Commissioning window at start | 5.4.2.3.1: at least 3 and at most 15 minutes; 5.4.2.2: re-opened by a user action | opened when the node has no fabric for `Config.WindowTimeout` (15 minutes by default, 3 to 15 accepted); the application re-opens it with `OpenCommissioningWindow`, also after 20 failed PASE attempts closed it | no Extended Announcement (5.4.2.3.3): the advertisement carries VID and PID |
 | Advertising | 4.3 | through the `Advertiser` interface: `MDNS` over an `mdns.Responder`, or `NopAdvertiser`. The operational record appears at AddNOC, not CommissioningComplete (11.18.6.8 step 6), and goes with a reverted or removed fabric. No IC key (4.3.2.7 is for NFC commissioning) and no SII/SAI keys (defaults apply) | |
 | Session parameters | 4.13.1 | MRP defaults plus DataModelRevision 21, InteractionModelRevision 13, SpecificationVersion 1.6.1, MaxPathsPerInvoke 1 in PASE and CASE | the revisions we implement |
 | Time | 3.5.6 | no trusted time: Last Known Good Time from `Config.BuildTime` and committed fabrics | as `fabric` |
