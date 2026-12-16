@@ -278,10 +278,15 @@ func (b *Bridge) Env(uniqueID string) (*endpoint.Env, error) {
 			return ErrExists
 		}
 		r, err := b.assign(uniqueID)
-		if r != nil {
-			id = r.EP
+		if err != nil {
+			return err
 		}
-		return err
+		id = r.EP
+		if r.Active {
+			return nil
+		}
+		// A retired device has no state: clear what a failed Remove left behind.
+		return node.DeleteState(b.store, id)
 	})
 	if err != nil {
 		return nil, err

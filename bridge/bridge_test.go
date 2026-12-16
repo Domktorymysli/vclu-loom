@@ -17,6 +17,7 @@ import (
 	bi "github.com/Domktorymysli/vclu-loom/clusters/basicinformation"
 	brbinfo "github.com/Domktorymysli/vclu-loom/clusters/bridgeddevicebasicinformation"
 	desc "github.com/Domktorymysli/vclu-loom/clusters/descriptor"
+	"github.com/Domktorymysli/vclu-loom/clusters/onoff"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	et "github.com/Domktorymysli/vclu-loom/endpoint/endpointtest"
@@ -579,5 +580,24 @@ func TestPruneRetireFailureRetried(t *testing.T) {
 	}
 	if got := r.configVersion(); got != v+1 {
 		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
+	}
+}
+
+// State left by a Remove that could not delete it is not loaded when the device is
+// added again (review 2026-12-16).
+func TestReAddAfterRemoveStorageFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if _, err := et.Invoke(r.cluster(ep, onoff.ID), uint32(onoff.CommandOn), nil); err != nil {
+		t.Fatal(err)
+	}
+	r.store.failKeys = true
+	if err := r.b.Remove("a"); !errors.Is(err, errDisk) {
+		t.Fatalf("Remove: %v", err)
+	}
+	r.store.failKeys = false
+	r.plug("a", "A")
+	if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || on {
+		t.Errorf("re-added OnOff %v %v, want false", on, err)
 	}
 }
