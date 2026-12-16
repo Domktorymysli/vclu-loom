@@ -108,8 +108,8 @@ Update: refetch each file with the `gh api` command above, record the SHA, re-ch
 `credentials-examples/` holds, unchanged with their license headers (Apache-2.0), from
 `src/credentials/examples/` (`DeviceAttestationCredsExample.cpp`, `ExampleDACs.cpp`,
 `ExamplePAI.cpp`) and `src/credentials/attestation_verifier/DefaultDeviceAttestationVerifier.cpp`
-at commit `3e201930b3019c69194a6cc46f3505584dffdde0`. `internal/devcreds` embeds the 0xFFF1/0x8000
-DAC, its key, the PAI and the example CD written from these files (`go test ./internal/devcreds
+at commit `3e201930b3019c69194a6cc46f3505584dffdde0`. `devcreds` embeds the 0xFFF1/0x8000
+DAC, its key, the PAI and the example CD written from these files (`go test ./devcreds
 -update`) and checks them against the files and the CD signing key 001 on every test run.
 Development credentials only: they chain to the public test PAA.
 

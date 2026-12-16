@@ -4,7 +4,7 @@ The node is tested as a whole: a commissioner in memory (`node/commission_test.g
 steps of chip-tool's commissioning over IP (spec 5.5) against a node on the in-memory network
 with a fake clock: PASE, ArmFailSafe, SetRegulatoryConfig, device attestation verified by our
 own `cert.VerifyAttestation` against the CHIP test PAA and CSA CD signing key 001 with the CHIP
-development DAC/PAI/CD (`internal/devcreds`), CSRRequest with the NOCSR checked by
+development DAC/PAI/CD (`devcreds`), CSRRequest with the NOCSR checked by
 `cert.VerifyNOCSR`, AddTrustedRootCertificate, AddNOC, CASE from the admin's own fabric,
 CommissioningComplete, a Basic Information read over CASE, and a restart from the same store
 followed by CASE and a read. The interop check against chip-tool itself is `contract/m1`.

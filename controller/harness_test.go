@@ -11,8 +11,8 @@ import (
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/identify"
 	"github.com/Domktorymysli/vclu-loom/behaviors/root"
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/devices"
-	"github.com/Domktorymysli/vclu-loom/internal/devcreds"
 	"github.com/Domktorymysli/vclu-loom/internal/stacktest"
 	"github.com/Domktorymysli/vclu-loom/mdns"
 	"github.com/Domktorymysli/vclu-loom/node"
@@ -221,7 +221,7 @@ func (h *harness) device(addr string, discriminator uint16) *device {
 	d.cfg = node.Config{Store: d.store, Clock: h.w.Clock, Advertiser: node.NewMDNS(resp, 5540, nil),
 		Info: root.BasicInfo{VendorName: "vclu", VendorID: devcreds.VendorID, ProductName: "loom test light",
 			ProductID: devcreds.ProductID, HardwareVersionString: "1", SoftwareVersion: 1, SoftwareVersionString: "0.1", UniqueID: "loom-" + addr},
-		Att:      root.Attestation{DAC: devcreds.DAC(), PAI: devcreds.PAI(), CD: devcreds.CD(), Key: devcreds.Key()},
+		Att:      devcreds.Attestation(),
 		Passcode: testPasscode, Discriminator: discriminator, Salt: stacktest.Salt,
 		Logf: func(f string, a ...any) {
 			d.logMu.Lock()

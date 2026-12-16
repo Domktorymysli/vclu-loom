@@ -20,6 +20,8 @@ Parts of this product are derived from:
   allocation and Last Known Good Time rules fabric/ follows
   (src/credentials/FabricTable.cpp, LastKnownGoodTime.cpp), and the certificate path
   building cert/validate.go follows (ChipCertificateSet::ValidateCert in
-  src/credentials/CHIPCertificateSet.cpp)
+  src/credentials/CHIPCertificateSet.cpp), and the development attestation
+  credentials embedded in devcreds/ (src/credentials/examples; public test
+  credentials, not for products)
 - BearSSL (https://bearssl.org), MIT License; mcrypto/aesct.go is a port
   of its constant-time aes_ct64, with the original notice in the file

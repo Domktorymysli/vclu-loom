@@ -6,7 +6,7 @@
 Builds `cmd/loom-dut` for linux/arm64 and runs it, avahi and `chip-tool` (from the
 `chip-cert-bins` image that `contract/cert/run.sh` pins) in one container with host networking, so
 all three share one network namespace. The DUT uses CHIP's development attestation credentials
-(VID 0xFFF1, PID 0x8000, `internal/devcreds`), passcode 20202021, discriminator 3840, and
+(VID 0xFFF1, PID 0x8000, `devcreds`), passcode 20202021, discriminator 3840, and
 advertises with our own mDNS responder (`mdns` via `node.MDNS`). chip-tool commissions node
 0x12344321, then `chip-tool basicinformation read vendor-name|product-name|software-version
 0x12344321 0` runs three times, each a new process with a new CASE session. Passes when chip-tool

@@ -14,7 +14,7 @@ What was checked before making vclu-loom public: third-party material, generated
 | `third_party/connectedhomeip/credentials/` (10 test CDs, the CD signing certificate, 4 test PAA files) | `credentials/test`, `credentials/development` | No header; connectedhomeip repository licence Apache-2.0. Public test credentials | Yes |
 | `third_party/connectedhomeip/case-tests/` (5), `dnssd-tests/` (21), `im-tests/` (8), `app-cluster-tests/` (17) | `src/protocols`, `src/credentials`, `src/lib/dnssd`, `src/app`, `src/access` tests | Apache-2.0, Project CHIP Authors (some also Google LLC, Nest Labs) | Yes |
 | `third_party/connectedhomeip/cert-yaml/` (18 `Test_TC_*.yaml`) | `src/app/tests/suites/certification` | Apache-2.0, Project CHIP Authors | Yes |
-| `internal/devcreds/fff1_8000/` | written from `credentials-examples` (DAC 0xFFF1/0x8000, its key, PAI, CD) | Apache-2.0 (derived); public development credentials | Yes |
+| `devcreds/fff1_8000/` | written from `credentials-examples` (DAC 0xFFF1/0x8000, its key, PAI, CD); public package `devcreds`, documented as test-only | Apache-2.0 (derived), credited in `NOTICE`; public development credentials, not secrets | Yes |
 | `cmd/loomgen/testdata/unittesting`, `pyobjects` | hand-written from `test-cluster.xml` and `test_cluster_objects.py` | Apache-2.0 sources, attribution in the file header | Yes |
 | `cmd/loomgen/testdata/sample` | invented cluster for the generator tests | ours | Yes |
 | `contract/certtests/loom-dut-light.pics`, `loom-dut-bridge.pics` | ours; PICS code names from `ci-pics-values` | Apache-2.0 source | Yes |

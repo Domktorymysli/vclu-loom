@@ -22,6 +22,10 @@ err = lamp.Level.Report(200)
 _ = n.Remove(1)                                  // stops it, deletes its stored state, PartsList changes
 ```
 
+- **Attestation**: `node.Config.Att` takes the device's DAC, PAI, key and CD. For development,
+  `devcreds.Attestation()` gives connectedhomeip's public 0xFFF1/0x8000 test set (BasicInfo and
+  the onboarding payload use `devcreds.VendorID`/`ProductID`): test only, Apple Home shows the
+  accessory as uncertified, Google Home needs a developer project for that VID/PID.
 - **Loop**: the node runs on one goroutine, fed by `Config.Post` and `Receive`. On it run
   `Config.OnAttributeChanged`, `Config.Logf` (also during `New`), the `Advertiser`, and functions
   queued with `Env.Run`; they must not block. `node.Do`, and what uses it (`Add`, `Remove`, bridge

@@ -12,11 +12,11 @@ import (
 	bi "github.com/Domktorymysli/vclu-loom/clusters/basicinformation"
 	gc "github.com/Domktorymysli/vclu-loom/clusters/generalcommissioning"
 	oc "github.com/Domktorymysli/vclu-loom/clusters/operationalcredentials"
+	"github.com/Domktorymysli/vclu-loom/devcreds"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/fabric"
 	"github.com/Domktorymysli/vclu-loom/im"
 	"github.com/Domktorymysli/vclu-loom/internal/chipvec"
-	"github.com/Domktorymysli/vclu-loom/internal/devcreds"
 	"github.com/Domktorymysli/vclu-loom/internal/stacktest"
 	"github.com/Domktorymysli/vclu-loom/internal/testca"
 	"github.com/Domktorymysli/vclu-loom/node"
@@ -66,7 +66,7 @@ func newRigWith(t *testing.T, setup func(*node.Node), opts ...func(*node.Config)
 	w := stacktest.New(t)
 	r := &rig{t: t, w: w, ctrl: w.Node("fe80::c"), store: storage.NewMemory(), setup: setup}
 	r.devCfg = node.Config{Store: r.store, Clock: w.Clock, Info: info(),
-		Att:      root.Attestation{DAC: devcreds.DAC(), PAI: devcreds.PAI(), CD: devcreds.CD(), Key: devcreds.Key()},
+		Att:      devcreds.Attestation(),
 		Passcode: stacktest.Passcode, Discriminator: 3840, Salt: stacktest.Salt,
 		Logf: func(f string, a ...any) { r.logs = append(r.logs, f) }}
 	for _, o := range opts {
