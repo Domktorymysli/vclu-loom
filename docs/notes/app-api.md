@@ -49,7 +49,7 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
 - **Command results** (decided 14.12.2026): a command is answered after the callbacks it drove
   returned (`endpoint.Env.Command` over `im.Context.Defer`): SUCCESS when all returned nil, FAILURE
   for an error (an `im.Status` error gives that status), TIMEOUT when they did not return within
-  `im.DefaultInvokeTimeout` (5 s). The request is acknowledged at once, so the controller does not
+  `node.Config.InvokeTimeout` (`im.DefaultInvokeTimeout`, 5 s). The request is acknowledged at once, so the controller does not
   retransmit meanwhile. A failed value is reverted to the last confirmed one (the last value a
   callback accepted, the start value or a `Report`) and subscribers see it; a failure is not
   reverted when a newer value was sent since (that one decides). A command whose value was replaced
@@ -67,7 +67,9 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
    `im` holds the response (`Context.Defer`, a `Deferred` completed on the loop), acknowledges the
    request at once (CHIP `FlushAcksRightAwayOnSlowCommand`) and answers TIMEOUT at
    `Config.InvokeTimeout` (5 s), below a CHIP client's response timeout (round trip + 2 s, about
-   10.5 s on a LAN). At most 4 waiting invokes per session and 16 in all; past them BUSY.
+   10.5 s on a LAN). At most 8 waiting invokes per session (a scene of 8 lights from one hub)
+   and 32 in all, a fabric at most an equal share; past them BUSY. `node.Config` sets
+   `InvokeTimeout`, `MaxPendingInvokesPerSession` and `MaxPendingInvokes`.
 2. **Reports.** Every change goes to `endpoint.Env.Changed(Change{Endpoint, Cluster, Attribute,
    Quiet})`; `node.attributeChanged` marks non-quiet changes dirty in the report engine
    (`im.Server.MarkDirty`); application servers are `im.DirtyReporter`s, so their data versions

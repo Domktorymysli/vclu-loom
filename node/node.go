@@ -88,6 +88,14 @@ type Config struct {
 	WindowTimeout time.Duration
 	// Logf, when set, gets a line for each lifecycle event; never secrets.
 	Logf func(format string, args ...any)
+	// InvokeTimeout bounds how long a command waits for the application's output before it
+	// is answered TIMEOUT; 0 is im.DefaultInvokeTimeout (5 s). Keep it below a controller's
+	// response timeout (about 10.5 s for CHIP on a LAN).
+	InvokeTimeout time.Duration
+	// MaxPendingInvokes and MaxPendingInvokesPerSession cap the commands waiting for the
+	// application, in all and per session; past them BUSY. 0: im.DefaultMaxPendingInvokes (32)
+	// and im.DefaultMaxPendingInvokesPerSession (8).
+	MaxPendingInvokes, MaxPendingInvokesPerSession int
 	// OnAttributeChanged, when set, is told about attribute changes of application endpoints,
 	// on the loop: it must not block, but it may call Do and what uses it (Add, bridge methods).
 	OnAttributeChanged func(endpoint.Change)
@@ -168,7 +176,10 @@ func New(cfg Config) (*Node, error) {
 	n.params.SpecificationVersion = dm.Some[uint32](root.SpecificationVersion)
 	n.params.MaxPathsPerInvoke = dm.Some[uint16](im.MaxPathsPerInvoke)
 
-	n.ex = exchange.NewManager(exchange.Config{Clock: cfg.Clock, Post: cfg.Post, Rand: cfg.Rand})
+	// Waiting invokes hold exchanges: leave room for BUSY answers and reads.
+	n.ex = exchange.NewManager(exchange.Config{Clock: cfg.Clock, Post: cfg.Post, Rand: cfg.Rand,
+		MaxExchanges:  max(exchange.DefaultMaxExchanges, 2*cfg.MaxPendingInvokes),
+		MaxPerSession: max(exchange.DefaultMaxPerSession, 2*cfg.MaxPendingInvokesPerSession)})
 	if n.sm, err = session.NewManager(session.Config{Clock: cfg.Clock, Exchanges: n.ex, Rand: cfg.Rand}); err != nil {
 		return nil, err
 	}
@@ -202,7 +213,8 @@ func New(cfg Config) (*Node, error) {
 		Events:        n.events,
 		Rand:          cfg.Rand,
 		Fabrics:       func() int { return n.fabrics.Len() },
-		OnError:       func(err error) { n.cfg.Logf("interaction model: %v", err) }})
+		InvokeTimeout: cfg.InvokeTimeout, MaxPendingInvokes: cfg.MaxPendingInvokes, MaxPendingInvokesPerSession: cfg.MaxPendingInvokesPerSession,
+		OnError: func(err error) { n.cfg.Logf("interaction model: %v", err) }})
 	// Subscriptions end with their session or fabric.
 	n.sm.OnClose(n.server.SessionClosed)
 	n.fabrics.OnRemove(func(f *fabric.Fabric) {

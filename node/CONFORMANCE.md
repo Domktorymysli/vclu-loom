@@ -25,6 +25,7 @@ followed by CASE and a read. The interop check against chip-tool itself is `cont
 | OnOff and CurrentLevel survive a restart; outputs get the restored state at start | TestLightPersistsAcrossRestart |
 | Remove: timers stop, stored state deleted, PartsList change reported, a reused ID starts clean; Close stops application timers | TestLightRemove |
 | Add, Report and Remove from another goroutine through the loop (-race) | TestLightAddFromOtherGoroutine |
+| 8 deferred invokes from one session (a scene of 8 bridged lights) all SUCCESS with the default limits; `Config.MaxPendingInvokesPerSession` lowers the limit (BUSY past it, 8.2.5.3 step 4.c) | TestSceneOfEightDeferredInvokes, TestPendingInvokesPerSessionConfig |
 | 8.5 a subscriber (min 0) gets OnOff after Toggle and after an application Report; a 10 s fade gives at most 13 CurrentLevel reports, the last one 1 (quiet steps, 7.7.8) | TestLightSubscription |
 | 9.5.6.4 PartsList of endpoint 0 reported after Remove and Add; a concrete path into the removed endpoint reports UNSUPPORTED_ENDPOINT, a wildcard one drops it; after Add both report the endpoint again | TestLightPartsListReported, TestLightRemoveSubscriptions |
 | 9.2.11 ConfigurationVersion grows with `ConfigurationChanged` and survives a restart | TestSpecConfigurationVersion |

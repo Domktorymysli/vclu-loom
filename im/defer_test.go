@@ -307,24 +307,24 @@ func TestSpecPendingInvokesBounded(t *testing.T) {
 	x := newIMWorld(t)
 	ds := x.deferAll()
 	var calls []*stacktest.Call
-	for range im.MaxPendingInvokesPerSession {
+	for range im.DefaultMaxPendingInvokesPerSession {
 		calls = append(calls, x.ctrl.Request(x.sess, im.OpInvokeRequest, plainInvoke(t)))
 	}
 	x.w.Run(time.Millisecond)
 	c := x.ctrl.Request(x.sess, im.OpInvokeRequest, plainInvoke(t))
 	x.w.Run(time.Millisecond)
-	if lastStatus(t, c) != im.Busy || len(*ds) != im.MaxPendingInvokesPerSession {
+	if lastStatus(t, c) != im.Busy || len(*ds) != im.DefaultMaxPendingInvokesPerSession {
 		t.Fatalf("%d commands ran", len(*ds))
 	}
 	calls[0].Send(im.OpStatusResponse, mustEncode(t, im.StatusResponse{Status: im.Success}))
 	x.w.Run(time.Millisecond)
-	if lastStatus(t, calls[0]) != im.InvalidAction || x.server.PendingInvokes() != im.MaxPendingInvokesPerSession-1 {
+	if lastStatus(t, calls[0]) != im.InvalidAction || x.server.PendingInvokes() != im.DefaultMaxPendingInvokesPerSession-1 {
 		t.Fatalf("pending %d", x.server.PendingInvokes())
 	}
 	(*ds)[0].Complete(im.Response{}, nil) // its exchange is gone
 	c = x.ctrl.Request(x.sess, im.OpInvokeRequest, plainInvoke(t))
 	x.w.Run(time.Millisecond)
-	if len(c.Got) != 0 || x.server.PendingInvokes() != im.MaxPendingInvokesPerSession {
+	if len(c.Got) != 0 || x.server.PendingInvokes() != im.DefaultMaxPendingInvokesPerSession {
 		t.Fatalf("room not reused: %d pending", x.server.PendingInvokes())
 	}
 	x.w.Run(time.Minute)
@@ -370,16 +370,16 @@ func (x *imWorld) fill(t *testing.T, s *session.Secure, n int) (busy int) {
 	return busy
 }
 
-// The node-wide cap: five sessions of one fabric, 4 each, hold 16; the 17th is BUSY.
+// The node-wide cap: four sessions of one fabric, 8 each, hold 32; the 33rd is BUSY.
 func TestSpecPendingInvokesGlobalCap(t *testing.T) {
 	x, ss, ds := pendingWorld(t, 1, 1, 1, 1, 1, 1)
 	for _, s := range ss[:4] {
-		if b := x.fill(t, s, im.MaxPendingInvokesPerSession); b != 0 {
+		if b := x.fill(t, s, im.DefaultMaxPendingInvokesPerSession); b != 0 {
 			t.Fatalf("%d BUSY under the cap", b)
 		}
 	}
 	if b := x.fill(t, ss[4], 1); b != 1 || len(*ds) != im.DefaultMaxPendingInvokes || x.server.PendingInvokes() != im.DefaultMaxPendingInvokes {
-		t.Fatalf("17th: busy %d, %d ran", b, len(*ds))
+		t.Fatalf("33rd: busy %d, %d ran", b, len(*ds))
 	}
 }
 
@@ -388,9 +388,9 @@ func TestSpecPendingInvokesFabricShare(t *testing.T) {
 	x, ss, ds := pendingWorld(t, 2, 1, 1, 1, 1, 2)
 	busy := 0
 	for _, s := range ss[:4] {
-		busy += x.fill(t, s, im.MaxPendingInvokesPerSession)
+		busy += x.fill(t, s, im.DefaultMaxPendingInvokesPerSession)
 	}
-	if share := im.DefaultMaxPendingInvokes / 2; busy != 16-share || len(*ds) != share {
+	if share := im.DefaultMaxPendingInvokes / 2; busy != im.DefaultMaxPendingInvokes-share || len(*ds) != share {
 		t.Fatalf("fabric 1: %d BUSY, %d ran, want %d ran", busy, len(*ds), share)
 	}
 	if b := x.fill(t, ss[4], 1); b != 0 {
@@ -451,7 +451,7 @@ func FuzzDeferredInvoke(f *testing.F) {
 				x.server.CancelInvokes()
 			}
 			x.w.Run(time.Millisecond)
-			if n := x.server.PendingInvokes(); n > im.MaxPendingInvokesPerSession {
+			if n := x.server.PendingInvokes(); n > im.DefaultMaxPendingInvokesPerSession {
 				t.Fatalf("%d invokes pending on one session", n)
 			}
 		}
