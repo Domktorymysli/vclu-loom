@@ -561,3 +561,23 @@ func TestPrunePartialFailure(t *testing.T) {
 		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
 	}
 }
+
+// A device whose record cannot be retired stays to prune: a retried Prune removes it
+// and increases ConfigurationVersion (review 2026-12-16).
+func TestPruneRetireFailureRetried(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	r.plug("a", "A")
+	r.start()
+	v := r.configVersion()
+	r.store.failSet = func(k string) bool { return strings.HasPrefix(k, "bridge.dev.") }
+	if gone, err := r.b.Prune(); !errors.Is(err, errDisk) || len(gone) != 0 {
+		t.Fatalf("Prune: %v %v", gone, err)
+	}
+	r.store.failSet = nil
+	if gone, err := r.b.Prune(); err != nil || !slices.Equal(gone, []string{"a"}) {
+		t.Fatalf("retried Prune: %v %v", gone, err)
+	}
+	if got := r.configVersion(); got != v+1 {
+		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
+	}
+}

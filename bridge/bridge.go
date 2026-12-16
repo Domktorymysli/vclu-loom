@@ -403,7 +403,9 @@ func (b *Bridge) Prune() ([]string, error) {
 			if err = node.DeleteState(b.store, r.EP); err != nil {
 				break
 			}
+			saved := *r
 			if err = b.retire(r); err != nil {
+				*r = saved // still Active: a retried Prune removes it
 				break
 			}
 			gone = append(gone, uid)
