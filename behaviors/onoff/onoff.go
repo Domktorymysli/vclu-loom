@@ -42,7 +42,8 @@ type Config struct {
 	StartUpOnOff dm.Nullable[onoff.StartUpOnOffEnum]
 	// OTA marks a start after a software update: StartUpOnOff is not applied (as CHIP's StartupType kOTA).
 	OTA bool
-	// Output gets every new OnOff value, also the one at start, outside the loop (the lamp driver).
+	// Output gets every new OnOff value, also the one at start (not on a bridged Env), outside
+	// the loop (the lamp driver).
 	Output func(on bool) error
 	// Effect plays an OffWithEffect animation; it runs on the loop and must return at once. nil plays none.
 	Effect func(id onoff.EffectIdentifierEnum, variant uint8) error
@@ -68,7 +69,8 @@ type Server struct {
 	listeners    []func(on bool)
 }
 
-// New loads OnOff and StartUpOnOff from storage and applies StartUpOnOff (Lighting).
+// New loads OnOff and StartUpOnOff from storage and applies StartUpOnOff (Lighting);
+// on a bridged Env (endpoint.Env.Bridged) neither StartUpOnOff nor the output is applied.
 func New(env *endpoint.Env, cfg Config) *Server {
 	s := &Server{Base: endpoint.NewBase(env, onoff.ID), cfg: cfg, on: cfg.OnOff, globalScene: true, startUpOnOff: cfg.StartUpOnOff}
 	s.out = endpoint.NewOutlet(env, "on/off output", cfg.Output)
@@ -110,7 +112,7 @@ func (s *Server) start() {
 				s.startUpOnOff = dm.NonNull(onoff.StartUpOnOffEnum(x))
 			}
 		}
-		if x, set := s.startUpOnOff.Get(); set && !s.cfg.OTA {
+		if x, set := s.startUpOnOff.Get(); set && !s.cfg.OTA && !s.Env.Bridged {
 			target := s.on
 			switch x {
 			case onoff.StartUpOnOffOff:
@@ -127,7 +129,9 @@ func (s *Server) start() {
 		}
 	}
 	s.out.Confirm(s.on)
-	s.out.Send(s.on)
+	if !s.Env.Bridged {
+		s.out.Send(s.on)
+	}
 }
 
 func (s *Server) persist() {

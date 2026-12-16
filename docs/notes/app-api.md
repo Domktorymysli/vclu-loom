@@ -121,6 +121,10 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
 - **Names** (decided 15.12.2026): `Device.Name` is NodeLabel; a label a controller wrote stays
   until the application renames the device (a new `Device.Name` or `Rename`); `Config.OnRename`
   hears about controller writes.
+- **Outputs at creation**: a native light drives its outputs with the stored value (after
+  StartUpOnOff/StartUpCurrentLevel) when built, as a lamp at power-up. A device built on
+  `br.Env` is bridged (`endpoint.Env.Bridged`): nothing reaches its callbacks until a command,
+  StartUp* are not applied, the stored value shows until the application's `Report`.
 - **Commands**: bridged devices answer like native ones (Command results above); a device with
   Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,

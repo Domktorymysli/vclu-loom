@@ -51,7 +51,8 @@ type Config struct {
 	// Defaults used when nothing is stored.
 	InitialLevel        dm.Nullable[uint8]
 	StartUpCurrentLevel dm.Nullable[uint8]
-	// Output gets every new CurrentLevel, also the one at start, outside the loop (the dimmer driver).
+	// Output gets every new CurrentLevel, also the one at start (not on a bridged Env), outside
+	// the loop (the dimmer driver).
 	Output func(level uint8) error
 }
 
@@ -104,7 +105,8 @@ func (t *transition) next(elapsed time.Duration) time.Duration {
 	return time.Duration((int64(t.total)*k+n-1)/n) - elapsed
 }
 
-// New loads CurrentLevel and StartUpCurrentLevel from storage and links the On/Off server.
+// New loads CurrentLevel and StartUpCurrentLevel from storage and links the On/Off server;
+// on a bridged Env (endpoint.Env.Bridged) neither StartUpCurrentLevel nor the output is applied.
 func New(env *endpoint.Env, cfg Config) *Server {
 	s := &Server{Base: endpoint.NewBase(env, lc.ID), cfg: cfg, current: cfg.InitialLevel, max: MaxLevel,
 		startUp: cfg.StartUpCurrentLevel, onOffTransitionTime: cfg.OnOffTransitionTime.Or(0)}
@@ -156,7 +158,7 @@ func (s *Server) start() {
 		if v, ok := s.Load8(uint32(lc.AttributeStartUpCurrentLevel)); ok {
 			s.startUp = v
 		}
-		if !s.startUp.IsNull() {
+		if !s.startUp.IsNull() && !s.Env.Bridged {
 			cur = s.startUp
 		}
 	}
@@ -167,7 +169,9 @@ func (s *Server) start() {
 	s.lastLevelReport = s.Env.Clock.Now()
 	if v, ok := cur.Get(); ok {
 		s.out.Confirm(v)
-		s.out.Send(v)
+		if !s.Env.Bridged {
+			s.out.Send(v)
+		}
 	}
 	if s.cfg.OnOffFeature {
 		s.cfg.OnOff.OnChange(s.onOffChanged)

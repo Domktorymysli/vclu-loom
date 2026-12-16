@@ -7,6 +7,9 @@
 // appears. connectedhomeip counterpart: examples/bridge-app (AddDeviceEndpoint).
 // CONFORMANCE.md lists the tests and the choices.
 //
+// A device built on Env is bridged (endpoint.Env.Bridged): creating it drives no output
+// and applies no StartUp* attribute, since its own state stands; the application reports it.
+//
 // The API is provisional (docs/notes/app-api.md). Methods post to the node loop and wait,
 // like node.Add; from a node callback on the loop (OnAttributeChanged) they run at once.
 package bridge
@@ -294,7 +297,9 @@ func (b *Bridge) Env(uniqueID string) (*endpoint.Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.n.Env(id), nil
+	env := b.n.Env(id)
+	env.Bridged = true
+	return env, nil
 }
 
 // attributeUniqueID is the UniqueID attribute: an HMAC of the application's key under
