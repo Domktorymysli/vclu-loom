@@ -94,7 +94,7 @@ type Config struct {
 	InvokeTimeout time.Duration
 	// MaxPendingInvokes and MaxPendingInvokesPerSession cap the commands waiting for the
 	// application, in all and per session; past them BUSY. 0: im.DefaultMaxPendingInvokes (32)
-	// and im.DefaultMaxPendingInvokesPerSession (8).
+	// and im.DefaultMaxPendingInvokesPerSession (8); negative values are refused.
 	MaxPendingInvokes, MaxPendingInvokesPerSession int
 	// OnAttributeChanged, when set, is told about attribute changes of application endpoints,
 	// on the loop: it must not block, but it may call Do and what uses it (Add, bridge methods).
@@ -155,6 +155,9 @@ func New(cfg Config) (*Node, error) {
 	var err error
 	if cfg.WindowTimeout, err = windowTimeout(cfg.WindowTimeout); err != nil {
 		return nil, err
+	}
+	if cfg.InvokeTimeout < 0 || cfg.MaxPendingInvokes < 0 || cfg.MaxPendingInvokesPerSession < 0 {
+		return nil, errors.New("node: negative invoke limit") // every invoke would be BUSY
 	}
 	if cfg.Iterations == 0 {
 		cfg.Iterations = 1000
