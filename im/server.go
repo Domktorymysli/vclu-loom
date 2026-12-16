@@ -42,6 +42,8 @@ type Config struct {
 	InvokeTimeout time.Duration
 	// MaxPendingInvokes caps deferred invokes in all; 0 means DefaultMaxPendingInvokes.
 	MaxPendingInvokes int
+	// MaxPendingInvokesPerSession caps them per session; 0 means DefaultMaxPendingInvokesPerSession.
+	MaxPendingInvokesPerSession int
 	// Fabrics counts the node's fabrics: each gets an equal share of MaxPendingInvokes.
 	// nil counts one.
 	Fabrics func() int
@@ -71,6 +73,9 @@ func NewServer(cfg Config) *Server {
 	}
 	if cfg.MaxPendingInvokes == 0 {
 		cfg.MaxPendingInvokes = DefaultMaxPendingInvokes
+	}
+	if cfg.MaxPendingInvokesPerSession == 0 {
+		cfg.MaxPendingInvokesPerSession = DefaultMaxPendingInvokesPerSession
 	}
 	s := &Server{cfg: cfg, inflight: map[*session.Secure]int{}}
 	if cfg.Events != nil {

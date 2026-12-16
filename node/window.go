@@ -2,6 +2,7 @@ package node
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/root"
@@ -12,14 +13,38 @@ import (
 // ErrWindowOpen is returned when a commissioning window is already open.
 var ErrWindowOpen = errors.New("node: commissioning window already open")
 
-// OpenCommissioningWindow opens a Basic Commissioning Method window with the
-// node's passcode for timeout (0: until commissioned), as a user action would.
-func (n *Node) OpenCommissioningWindow(timeout time.Duration) error {
-	return n.openWindow(1, timeout, n.verifier, n.cfg.Discriminator)
+// DefaultWindowTimeout is how long a window opened by the node or the application stays
+// open by default: the most 5.4.2.3.1 allows (CHIP CHIP_DEVICE_CONFIG_DISCOVERY_TIMEOUT_SECS).
+const DefaultWindowTimeout = 15 * time.Minute
+
+// windowTimeout checks a timeout against 5.4.2.3.1 (3 to 15 minutes); 0 is the default.
+func windowTimeout(d time.Duration) (time.Duration, error) {
+	if d == 0 {
+		return DefaultWindowTimeout, nil
+	}
+	if d < 3*time.Minute || d > DefaultWindowTimeout {
+		return 0, fmt.Errorf("node: commissioning window timeout %v not within 3 to 15 minutes", d)
+	}
+	return d, nil
 }
 
-// WindowOpen reports whether a commissioning window is open.
-func (n *Node) WindowOpen() bool { return n.window }
+// OpenCommissioningWindow opens a Basic Commissioning Method window with the node's
+// passcode for timeout (0: DefaultWindowTimeout), as a user action would (5.4.2.2), also
+// after too many failed attempts closed the last one. It waits for the loop, like Add.
+func (n *Node) OpenCommissioningWindow(timeout time.Duration) error {
+	timeout, err := windowTimeout(timeout)
+	if err != nil {
+		return err
+	}
+	return n.Do(func() error { return n.openWindow(1, timeout, n.verifier, n.cfg.Discriminator) })
+}
+
+// WindowOpen reports whether a commissioning window is open; it waits for the loop.
+func (n *Node) WindowOpen() bool {
+	var open bool
+	_ = n.Do(func() error { open = n.window; return nil })
+	return open
+}
 
 // openWindow opens a window (5.4.2): PASE with the verifier, the commissionable
 // advertisement, a fresh count of failed attempts (5.5.1) and the timeout.

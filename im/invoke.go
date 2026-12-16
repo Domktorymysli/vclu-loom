@@ -21,13 +21,13 @@ const MaxPathsPerInvoke = 1
 // kExpectedIMProcessingTime (2 s), about 10.5 s on an active LAN session (CommandSender.cpp:150).
 const DefaultInvokeTimeout = 5 * time.Second
 
-// Limits of invokes waiting for the application: past them an Invoke Request is
-// answered BUSY before it runs (8.2.5.3 step 4.c). A fabric holds at most an equal share of
-// the total (Config.Fabrics), so one fabric cannot take every slot from the others; with
-// 5 fabrics (the minimum a node supports, 2.11.2.2) each keeps 3.
+// Default limits of invokes waiting for the application: past them an Invoke Request is
+// answered BUSY before it runs (8.2.5.3 step 4.c). 8 per session lets a hub send a scene of
+// 8 lights at once; a fabric holds at most an equal share of the total (Config.Fabrics),
+// so one fabric cannot take every slot from the others: 8 each up to 4 fabrics, 6 with 5.
 const (
-	MaxPendingInvokesPerSession = 4
-	DefaultMaxPendingInvokes    = 16
+	DefaultMaxPendingInvokesPerSession = 8
+	DefaultMaxPendingInvokes           = 32
 )
 
 // emptyFields is an anonymous empty structure, the fields of a command sent without CommandFields.
@@ -271,7 +271,7 @@ func (s *Server) invokeBusy(sess *session.Secure) bool {
 			nf++
 		}
 	}
-	return n >= MaxPendingInvokesPerSession || nf >= share
+	return n >= s.cfg.MaxPendingInvokesPerSession || nf >= share
 }
 
 // PendingInvokes returns the number of invokes waiting for the application.

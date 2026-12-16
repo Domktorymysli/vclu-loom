@@ -7,7 +7,7 @@ shape that runs a Dimmable Light against chip-tool, for review.
 
 ```go
 n, _ := node.New(node.Config{Store: store, Clock: clock.Real(), Post: post, ...}) // Post: the loop
-go runLoop()                                     // Add and Remove wait for the loop
+go runLoop()                                     // Add and Remove wait for the loop (run at once on it)
 
 env := n.Env(1)
 env.Driver = bus                                 // optional: one ordered driver for a shared bus (one CLU)
@@ -15,13 +15,22 @@ lamp := devices.NewDimmableLight(env, devices.LightConfig{
 	SetOn:    func(on bool) error { return clu.Switch("CLU212345678.DOU0001", on) },
 	SetLevel: func(level uint8) error { return clu.Dim("CLU212345678.DIM0001", level) },
 })
-if err := n.Add(lamp.Endpoint); err != nil { ... } // from any goroutine but the loop's
+if err := n.Add(lamp.Endpoint); err != nil { ... } // from any goroutine, or a node callback
 
 err = lamp.OnOff.Report(true)                    // state seen at the wall; any goroutine
 err = lamp.Level.Report(200)
 _ = n.Remove(1)                                  // stops it, deletes its stored state, PartsList changes
 ```
 
+- **Loop**: the node runs on one goroutine, fed by `Config.Post` and `Receive`. On it run
+  `Config.OnAttributeChanged`, `Config.Logf` (also during `New`), the `Advertiser`, and functions
+  queued with `Env.Run`; they must not block. `node.Do`, and what uses it (`Add`, `Remove`, bridge
+  methods), runs at once when called from them; called from the loop goroutine outside the node's
+  code (the application's own select) it deadlocks.
+- **Commissioning window**: opened at start while the node has no fabric, for
+  `Config.WindowTimeout` (15 minutes by default; 5.4.2.3.1 allows 3 to 15). The application
+  re-opens it on a user action with `OpenCommissioningWindow(0)`, also after 20 failed PASE
+  attempts closed it.
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
@@ -40,7 +49,7 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
 - **Command results** (decided 14.12.2026): a command is answered after the callbacks it drove
   returned (`endpoint.Env.Command` over `im.Context.Defer`): SUCCESS when all returned nil, FAILURE
   for an error (an `im.Status` error gives that status), TIMEOUT when they did not return within
-  `im.DefaultInvokeTimeout` (5 s). The request is acknowledged at once, so the controller does not
+  `node.Config.InvokeTimeout` (`im.DefaultInvokeTimeout`, 5 s). The request is acknowledged at once, so the controller does not
   retransmit meanwhile. A failed value is reverted to the last confirmed one (the last value a
   callback accepted, the start value or a `Report`) and subscribers see it; a failure is not
   reverted when a newer value was sent since (that one decides). A command whose value was replaced
@@ -58,7 +67,9 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
    `im` holds the response (`Context.Defer`, a `Deferred` completed on the loop), acknowledges the
    request at once (CHIP `FlushAcksRightAwayOnSlowCommand`) and answers TIMEOUT at
    `Config.InvokeTimeout` (5 s), below a CHIP client's response timeout (round trip + 2 s, about
-   10.5 s on a LAN). At most 4 waiting invokes per session and 16 in all; past them BUSY.
+   10.5 s on a LAN). At most 8 waiting invokes per session (a scene of 8 lights from one hub)
+   and 32 in all, a fabric at most an equal share; past them BUSY. `node.Config` sets
+   `InvokeTimeout`, `MaxPendingInvokesPerSession` and `MaxPendingInvokes`.
 2. **Reports.** Every change goes to `endpoint.Env.Changed(Change{Endpoint, Cluster, Attribute,
    Quiet})`; `node.attributeChanged` marks non-quiet changes dirty in the report engine
    (`im.Server.MarkDirty`); application servers are `im.DirtyReporter`s, so their data versions
@@ -114,7 +125,9 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,
   ReachableChanged) in the node's event log through `endpoint.Env.Events`, which `node.Env` fills.
-- Bridge methods wait for the loop, like `node.Add`; `Report` methods of the servers post and return.
+- Bridge methods wait for the loop, like `node.Add` (and run at once from a node callback, e.g. to
+  map `OnAttributeChanged` back to a device with `Endpoint`); `Report` methods of the servers post
+  and return.
 
 ## Controller (M5)
 

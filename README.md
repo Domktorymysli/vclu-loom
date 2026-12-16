@@ -14,6 +14,11 @@ tested against connectedhomeip's example apps, chip-tool and python-matter-serve
 ([contract/m5](contract/m5/README.md)). No Wi-Fi or Thread network setup yet. Not tested yet with Apple Home, Google Home or
 Alexa. Not certified.
 
+The test device (`cmd/loom-dut`) uses connectedhomeip's development attestation credentials (test
+vendor ID 0xFFF1, product ID 0x8000), so Apple Home shows it as an uncertified accessory and Google Home
+needs a developer project with that VID/PID. Production credentials (vendor ID, DAC, PAI and
+Certification Declaration, given in `node.Config.Att`) are the integrator's decision.
+
 vclu-loom is not certified by the Connectivity Standards Alliance. "Matter" is a trademark of the Connectivity Standards Alliance.
 
 License: Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

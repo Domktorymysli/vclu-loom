@@ -15,6 +15,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/access"
@@ -82,11 +83,21 @@ type Config struct {
 	Advertiser        Advertiser // nil: NopAdvertiser
 	// BuildTime is the firmware build time, the initial Last Known Good Time (3.5.6.1).
 	BuildTime time.Time
-	// WindowTimeout bounds the commissioning window opened when the node has no fabric; 0: open until commissioned.
+	// WindowTimeout bounds the commissioning window opened when the node has no fabric:
+	// 3 to 15 minutes (5.4.2.3.1), 0 is DefaultWindowTimeout. OpenCommissioningWindow opens another.
 	WindowTimeout time.Duration
 	// Logf, when set, gets a line for each lifecycle event; never secrets.
 	Logf func(format string, args ...any)
-	// OnAttributeChanged, when set, is told about attribute changes of application endpoints.
+	// InvokeTimeout bounds how long a command waits for the application's output before it
+	// is answered TIMEOUT; 0 is im.DefaultInvokeTimeout (5 s). Keep it below a controller's
+	// response timeout (about 10.5 s for CHIP on a LAN).
+	InvokeTimeout time.Duration
+	// MaxPendingInvokes and MaxPendingInvokesPerSession cap the commands waiting for the
+	// application, in all and per session; past them BUSY. 0: im.DefaultMaxPendingInvokes (32)
+	// and im.DefaultMaxPendingInvokesPerSession (8); negative values are refused.
+	MaxPendingInvokes, MaxPendingInvokesPerSession int
+	// OnAttributeChanged, when set, is told about attribute changes of application endpoints,
+	// on the loop: it must not block, but it may call Do and what uses it (Add, bridge methods).
 	OnAttributeChanged func(endpoint.Change)
 }
 
@@ -107,7 +118,8 @@ type Node struct {
 	verifier   securechannel.PasscodeVerifier
 	endpoints  map[uint16][]im.Cluster
 	apps       map[uint16]App
-	loop       bool // Config.Post was given
+	loop       bool          // Config.Post was given
+	running    atomic.Uint64 // the goroutine running node code now (Do from the loop runs inline)
 
 	// commissioning window (5.4.2)
 	pase        *securechannel.Responder
@@ -128,8 +140,10 @@ func New(cfg Config) (*Node, error) {
 	if cfg.Rand == nil {
 		cfg.Rand = rand.Reader
 	}
-	loop := cfg.Post != nil
-	if !loop {
+	n := &Node{loop: cfg.Post != nil, endpoints: map[uint16][]im.Cluster{}, apps: map[uint16]App{}, advertised: map[[2]uint64]bool{}}
+	if post := cfg.Post; n.loop {
+		cfg.Post = func(f func()) { post(func() { defer n.enter()(); f() }) }
+	} else {
 		cfg.Post = func(f func()) { f() }
 	}
 	if cfg.Advertiser == nil {
@@ -137,6 +151,13 @@ func New(cfg Config) (*Node, error) {
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
+	}
+	var err error
+	if cfg.WindowTimeout, err = windowTimeout(cfg.WindowTimeout); err != nil {
+		return nil, err
+	}
+	if cfg.InvokeTimeout < 0 || cfg.MaxPendingInvokes < 0 || cfg.MaxPendingInvokesPerSession < 0 {
+		return nil, errors.New("node: negative invoke limit") // every invoke would be BUSY
 	}
 	if cfg.Iterations == 0 {
 		cfg.Iterations = 1000
@@ -151,14 +172,17 @@ func New(cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, loop: loop, verifier: v, endpoints: map[uint16][]im.Cluster{}, apps: map[uint16]App{}, advertised: map[[2]uint64]bool{}}
+	n.cfg, n.verifier = cfg, v
 	n.params = securechannel.DefaultSessionParameters()
 	n.params.DataModelRevision = dm.Some[uint16](root.DataModelRevision)
 	n.params.InteractionModelRevision = dm.Some[uint16](im.Revision)
 	n.params.SpecificationVersion = dm.Some[uint32](root.SpecificationVersion)
 	n.params.MaxPathsPerInvoke = dm.Some[uint16](im.MaxPathsPerInvoke)
 
-	n.ex = exchange.NewManager(exchange.Config{Clock: cfg.Clock, Post: cfg.Post, Rand: cfg.Rand})
+	// Waiting invokes hold exchanges: leave room for BUSY answers and reads.
+	n.ex = exchange.NewManager(exchange.Config{Clock: cfg.Clock, Post: cfg.Post, Rand: cfg.Rand,
+		MaxExchanges:  max(exchange.DefaultMaxExchanges, 2*cfg.MaxPendingInvokes),
+		MaxPerSession: max(exchange.DefaultMaxPerSession, 2*cfg.MaxPendingInvokesPerSession)})
 	if n.sm, err = session.NewManager(session.Config{Clock: cfg.Clock, Exchanges: n.ex, Rand: cfg.Rand}); err != nil {
 		return nil, err
 	}
@@ -192,7 +216,8 @@ func New(cfg Config) (*Node, error) {
 		Events:        n.events,
 		Rand:          cfg.Rand,
 		Fabrics:       func() int { return n.fabrics.Len() },
-		OnError:       func(err error) { n.cfg.Logf("interaction model: %v", err) }})
+		InvokeTimeout: cfg.InvokeTimeout, MaxPendingInvokes: cfg.MaxPendingInvokes, MaxPendingInvokesPerSession: cfg.MaxPendingInvokesPerSession,
+		OnError: func(err error) { n.cfg.Logf("interaction model: %v", err) }})
 	// Subscriptions end with their session or fabric.
 	n.sm.OnClose(n.server.SessionClosed)
 	n.fabrics.OnRemove(func(f *fabric.Fabric) {
@@ -222,7 +247,12 @@ func New(cfg Config) (*Node, error) {
 func (n *Node) Bind(c transport.Conn) { n.sm.Bind(c) }
 
 // Receive handles one datagram (a transport.Handler, called on the loop).
-func (n *Node) Receive(p transport.Packet) { n.sm.Receive(p) }
+func (n *Node) Receive(p transport.Packet) {
+	if n.loop {
+		defer n.enter()()
+	}
+	n.sm.Receive(p)
+}
 
 // Fabrics returns the fabric table.
 func (n *Node) Fabrics() *fabric.Table { return n.fabrics }
@@ -281,9 +311,9 @@ type App interface {
 type typed interface{ DeviceTypes() []endpoint.DeviceType }
 
 // Do runs f on the loop and waits for it (f itself may call Attach, Detach and
-// ConfigurationChanged); not for use on the loop itself. Without a loop f runs here.
+// ConfigurationChanged). On the loop (a callback of the node) and without a loop f runs here.
 func (n *Node) Do(f func() error) error {
-	if !n.loop {
+	if !n.loop || n.onLoop() {
 		return f()
 	}
 	done := make(chan error, 1)
@@ -292,7 +322,7 @@ func (n *Node) Do(f func() error) error {
 }
 
 // Add adds an application endpoint composed with the endpoint package (provisional
-// API). It posts to the loop and waits: call it from any goroutine but the loop's.
+// API). It posts to the loop and waits; on the loop it runs at once (see Do).
 func (n *Node) Add(e *endpoint.Endpoint) error {
 	return n.Do(func() error { return n.Attach(e.ID, e) })
 }

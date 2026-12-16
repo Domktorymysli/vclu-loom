@@ -101,8 +101,9 @@ type key struct {
 const DefaultMaxExchanges = 64
 
 // DefaultMaxPerSession is the default Config.MaxPerSession: one session cannot take
-// the whole pool from the others (CHIP has no such limit; its pool is 16).
-const DefaultMaxPerSession = 8
+// the whole pool from the others (CHIP has no such limit; its pool is 16). Twice im's
+// pending invokes per session, so a session full of them still gets BUSY and reads.
+const DefaultMaxPerSession = 16
 
 // Manager owns the exchanges of a node.
 type Manager struct {
