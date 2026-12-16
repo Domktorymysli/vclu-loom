@@ -15,6 +15,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/access"
@@ -86,7 +87,8 @@ type Config struct {
 	WindowTimeout time.Duration
 	// Logf, when set, gets a line for each lifecycle event; never secrets.
 	Logf func(format string, args ...any)
-	// OnAttributeChanged, when set, is told about attribute changes of application endpoints.
+	// OnAttributeChanged, when set, is told about attribute changes of application endpoints,
+	// on the loop: it must not block, but it may call Do and what uses it (Add, bridge methods).
 	OnAttributeChanged func(endpoint.Change)
 }
 
@@ -107,7 +109,8 @@ type Node struct {
 	verifier   securechannel.PasscodeVerifier
 	endpoints  map[uint16][]im.Cluster
 	apps       map[uint16]App
-	loop       bool // Config.Post was given
+	loop       bool          // Config.Post was given
+	running    atomic.Uint64 // the goroutine running node code now (Do from the loop runs inline)
 
 	// commissioning window (5.4.2)
 	pase        *securechannel.Responder
@@ -128,8 +131,10 @@ func New(cfg Config) (*Node, error) {
 	if cfg.Rand == nil {
 		cfg.Rand = rand.Reader
 	}
-	loop := cfg.Post != nil
-	if !loop {
+	n := &Node{loop: cfg.Post != nil, endpoints: map[uint16][]im.Cluster{}, apps: map[uint16]App{}, advertised: map[[2]uint64]bool{}}
+	if post := cfg.Post; n.loop {
+		cfg.Post = func(f func()) { post(func() { defer n.enter()(); f() }) }
+	} else {
 		cfg.Post = func(f func()) { f() }
 	}
 	if cfg.Advertiser == nil {
@@ -151,7 +156,7 @@ func New(cfg Config) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, loop: loop, verifier: v, endpoints: map[uint16][]im.Cluster{}, apps: map[uint16]App{}, advertised: map[[2]uint64]bool{}}
+	n.cfg, n.verifier = cfg, v
 	n.params = securechannel.DefaultSessionParameters()
 	n.params.DataModelRevision = dm.Some[uint16](root.DataModelRevision)
 	n.params.InteractionModelRevision = dm.Some[uint16](im.Revision)
@@ -222,7 +227,12 @@ func New(cfg Config) (*Node, error) {
 func (n *Node) Bind(c transport.Conn) { n.sm.Bind(c) }
 
 // Receive handles one datagram (a transport.Handler, called on the loop).
-func (n *Node) Receive(p transport.Packet) { n.sm.Receive(p) }
+func (n *Node) Receive(p transport.Packet) {
+	if n.loop {
+		defer n.enter()()
+	}
+	n.sm.Receive(p)
+}
 
 // Fabrics returns the fabric table.
 func (n *Node) Fabrics() *fabric.Table { return n.fabrics }
@@ -281,9 +291,9 @@ type App interface {
 type typed interface{ DeviceTypes() []endpoint.DeviceType }
 
 // Do runs f on the loop and waits for it (f itself may call Attach, Detach and
-// ConfigurationChanged); not for use on the loop itself. Without a loop f runs here.
+// ConfigurationChanged). On the loop (a callback of the node) and without a loop f runs here.
 func (n *Node) Do(f func() error) error {
-	if !n.loop {
+	if !n.loop || n.onLoop() {
 		return f()
 	}
 	done := make(chan error, 1)
@@ -292,7 +302,7 @@ func (n *Node) Do(f func() error) error {
 }
 
 // Add adds an application endpoint composed with the endpoint package (provisional
-// API). It posts to the loop and waits: call it from any goroutine but the loop's.
+// API). It posts to the loop and waits; on the loop it runs at once (see Do).
 func (n *Node) Add(e *endpoint.Endpoint) error {
 	return n.Do(func() error { return n.Attach(e.ID, e) })
 }

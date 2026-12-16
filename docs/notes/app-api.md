@@ -7,7 +7,7 @@ shape that runs a Dimmable Light against chip-tool, for review.
 
 ```go
 n, _ := node.New(node.Config{Store: store, Clock: clock.Real(), Post: post, ...}) // Post: the loop
-go runLoop()                                     // Add and Remove wait for the loop
+go runLoop()                                     // Add and Remove wait for the loop (run at once on it)
 
 env := n.Env(1)
 env.Driver = bus                                 // optional: one ordered driver for a shared bus (one CLU)
@@ -15,13 +15,18 @@ lamp := devices.NewDimmableLight(env, devices.LightConfig{
 	SetOn:    func(on bool) error { return clu.Switch("CLU212345678.DOU0001", on) },
 	SetLevel: func(level uint8) error { return clu.Dim("CLU212345678.DIM0001", level) },
 })
-if err := n.Add(lamp.Endpoint); err != nil { ... } // from any goroutine but the loop's
+if err := n.Add(lamp.Endpoint); err != nil { ... } // from any goroutine, or a node callback
 
 err = lamp.OnOff.Report(true)                    // state seen at the wall; any goroutine
 err = lamp.Level.Report(200)
 _ = n.Remove(1)                                  // stops it, deletes its stored state, PartsList changes
 ```
 
+- **Loop**: the node runs on one goroutine, fed by `Config.Post` and `Receive`. On it run
+  `Config.OnAttributeChanged`, `Config.Logf` (also during `New`), the `Advertiser`, and functions
+  queued with `Env.Run`; they must not block. `node.Do`, and what uses it (`Add`, `Remove`, bridge
+  methods), runs at once when called from them; called from the loop goroutine outside the node's
+  code (the application's own select) it deadlocks.
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
@@ -114,7 +119,9 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,
   ReachableChanged) in the node's event log through `endpoint.Env.Events`, which `node.Env` fills.
-- Bridge methods wait for the loop, like `node.Add`; `Report` methods of the servers post and return.
+- Bridge methods wait for the loop, like `node.Add` (and run at once from a node callback, e.g. to
+  map `OnAttributeChanged` back to a device with `Endpoint`); `Report` methods of the servers post
+  and return.
 
 ## Controller (M5)
 

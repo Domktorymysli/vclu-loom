@@ -8,7 +8,7 @@
 // CONFORMANCE.md lists the tests and the choices.
 //
 // The API is provisional (docs/notes/app-api.md). Methods post to the node loop and wait,
-// like node.Add: call them from any goroutine but the loop's.
+// like node.Add; from a node callback on the loop (OnAttributeChanged) they run at once.
 package bridge
 
 import (
