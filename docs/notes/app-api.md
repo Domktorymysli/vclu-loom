@@ -39,6 +39,7 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
   ecosystem as its RemoveFabric command would: Leave event, ACL, group keys, scenes, events,
   sessions and subscriptions of that fabric; the others stay. After the last one the window
   stays closed until `OpenCommissioningWindow`. `Fabrics()` and `Sessions()` are loop-only, for reading.
+  Called from a callback during a command of that fabric, the command gets no answer (its session goes).
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
@@ -132,7 +133,8 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
 - **Outputs at creation**: a native light drives its outputs with the stored value (after
   StartUpOnOff/StartUpCurrentLevel) when built, as a lamp at power-up. A device built on
   `br.Env` is bridged (`endpoint.Env.Bridged`): nothing reaches its callbacks until a command,
-  StartUp* are not applied, the stored value shows until the application's `Report`.
+  StartUp* are not applied, the stored value shows until the application's `Report`. `Report` the
+  real state right after `Add`: until then a command equal to the stored value does not reach the callback.
 - **Commands**: bridged devices answer like native ones (Command results above); a device with
   Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,
