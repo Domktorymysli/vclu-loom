@@ -85,12 +85,23 @@ type Server struct {
 }
 
 type transition struct {
-	timer          *endpoint.Timer
-	cmd            uint32
-	initial        uint8
-	target         uint8
-	total, tickDur time.Duration
-	start          time.Time
+	timer   *endpoint.Timer
+	cmd     uint32
+	initial uint8
+	target  uint8
+	total   time.Duration
+	start   time.Time
+}
+
+// next is the time from elapsed to the next level: level k of n is due at total*k/n,
+// rounded up, so the last one lands on total.
+func (t *transition) next(elapsed time.Duration) time.Duration {
+	n := int64(t.target) - int64(t.initial)
+	if n < 0 {
+		n = -n
+	}
+	k := int64(elapsed)*n/int64(t.total) + 1
+	return time.Duration((int64(t.total)*k+n-1)/n) - elapsed
 }
 
 // New loads CurrentLevel and StartUpCurrentLevel from storage and links the On/Off server.
@@ -199,6 +210,7 @@ func (s *Server) report(level uint8) {
 	if s.echo(level) {
 		return
 	}
+	s.sent = dm.Optional[uint8]{} // a real change: a later report of the sent level is real too
 	s.stopTransition()
 	s.current = dm.NonNull(level)
 	s.reportLevel(true)
@@ -336,10 +348,10 @@ func (s *Server) stopTransition() {
 	s.updateRemaining(0, true)
 }
 
-func (s *Server) startTransition(cmd uint32, initial, target uint8, total, tickDur time.Duration) {
-	s.tr = transition{cmd: cmd, initial: initial, target: target, total: total, tickDur: tickDur, start: s.Env.Clock.Now()}
+func (s *Server) startTransition(cmd uint32, initial, target uint8, total time.Duration) {
+	s.tr = transition{cmd: cmd, initial: initial, target: target, total: total, start: s.Env.Clock.Now()}
 	s.updateRemaining(total, true)
-	s.tr.timer = s.Env.AfterFunc(tickDur, s.step)
+	s.tr.timer = s.Env.AfterFunc(s.tr.next(0), s.step)
 }
 
 func (s *Server) step() {
@@ -359,7 +371,7 @@ func (s *Server) step() {
 	}
 	if level != t.target && elapsed < t.total {
 		_ = s.setLevel(level, false)
-		t.timer = s.Env.AfterFunc(t.tickDur, s.step)
+		t.timer = s.Env.AfterFunc(t.next(elapsed), s.step)
 		return
 	}
 	_ = s.setLevel(t.target, true)
@@ -407,7 +419,7 @@ func (s *Server) moveToLevel(cmd uint32, level uint8, tt dm.Nullable[time.Durati
 		steps = -steps
 	}
 	if steps > 0 && total/time.Duration(steps) > 0 {
-		s.startTransition(cmd, cur, level, total, total/time.Duration(steps))
+		s.startTransition(cmd, cur, level, total)
 		return nil
 	}
 	if err := s.setLevel(level, true); err != nil {
@@ -467,7 +479,7 @@ func (s *Server) move(cmd uint32, mode lc.MoveModeEnum, rate dm.Nullable[uint8],
 		return nil
 	}
 	tickDur := max(time.Second/time.Duration(r)/time.Millisecond*time.Millisecond, time.Millisecond)
-	s.startTransition(cmd, cur, target, time.Duration(diff)*tickDur, tickDur)
+	s.startTransition(cmd, cur, target, time.Duration(diff)*tickDur)
 	return nil
 }
 
@@ -514,7 +526,7 @@ func (s *Server) stepCmd(cmd uint32, mode lc.StepModeEnum, size uint8, tt dm.Nul
 		}
 		return nil
 	}
-	s.startTransition(cmd, cur, target, total, total/time.Duration(steps))
+	s.startTransition(cmd, cur, target, total)
 	return nil
 }
 

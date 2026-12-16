@@ -30,16 +30,39 @@ import (
 // that survives restarts.
 type rig struct {
 	t     *testing.T
-	store *storage.Memory
+	store *faultyStore
 	n     *node.Node
 	b     *bridge.Bridge
 	cfg   bridge.Config
 }
 
 func newRig(t *testing.T, cfg bridge.Config) *rig {
-	r := &rig{t: t, store: storage.NewMemory(), cfg: cfg}
+	r := &rig{t: t, store: &faultyStore{Memory: storage.NewMemory()}, cfg: cfg}
 	r.start()
 	return r
+}
+
+// faultyStore fails Keys, and Set of the keys failSet names, on demand.
+type faultyStore struct {
+	*storage.Memory
+	failKeys bool
+	failSet  func(key string) bool
+}
+
+var errDisk = errors.New("disk error")
+
+func (s *faultyStore) Keys() ([]string, error) {
+	if s.failKeys {
+		return nil, errDisk
+	}
+	return s.Memory.Keys()
+}
+
+func (s *faultyStore) Set(k string, v []byte) error {
+	if s.failSet != nil && s.failSet(k) {
+		return errDisk
+	}
+	return s.Memory.Set(k, v)
 }
 
 // start (re)starts the node and the bridge over the same store.
@@ -463,5 +486,78 @@ func TestLoadSkipsTakenEndpoints(t *testing.T) {
 	}
 	if got := r.plug("new", "New"); got == 5 || got == 1 {
 		t.Errorf("new device on endpoint %d", got)
+	}
+}
+
+// A Remove whose storage cleanup fails still takes the device away: it is gone from
+// the bridge and the PartsLists, and it can be added again (review 2026-12-16).
+func TestRemoveStorageFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	r.store.failKeys = true
+	if err := r.b.Remove("a"); !errors.Is(err, errDisk) {
+		t.Fatalf("Remove: %v", err)
+	}
+	r.store.failKeys = false
+	if d := r.b.Devices(); len(d) != 0 || slices.Contains(r.list(1, desc.AttributePartsList), uint64(ep)) {
+		t.Fatalf("devices %v, PartsList %v", d, r.list(1, desc.AttributePartsList))
+	}
+	if err := r.b.Remove("a"); !errors.Is(err, bridge.ErrUnknown) {
+		t.Errorf("second Remove: %v", err)
+	}
+	if got := r.plug("a", "A"); got != ep {
+		t.Errorf("re-added on endpoint %d, want %d", got, ep)
+	}
+}
+
+// An Add whose ConfigurationVersion cannot be stored exposes nothing: a retry with
+// the same endpoint succeeds (review 2026-12-16).
+func TestAddConfigVersionFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	env, err := r.b.Env("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Go = func(f func()) { f() }
+	p := devices.NewOnOffPlugInUnit(env, devices.OnOffConfig{})
+	r.store.failSet = func(k string) bool { return k == "basic-configversion" }
+	if bd, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); !errors.Is(err, errDisk) || bd != nil {
+		t.Fatalf("Add: %v %v", bd, err)
+	}
+	if d := r.b.Devices(); len(d) != 0 || r.n.Clusters(p.ID) != nil {
+		t.Fatalf("after the failed Add: devices %v, endpoint attached %v", d, r.n.Clusters(p.ID) != nil)
+	}
+	r.store.failSet = nil
+	v := r.configVersion()
+	if _, err := r.b.Add(bridge.Device{UniqueID: "a", Name: "A"}, p.Endpoint); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if r.configVersion() != v+1 || !slices.Contains(r.list(1, desc.AttributePartsList), uint64(p.ID)) {
+		t.Errorf("retry: ConfigurationVersion %d (want %d), PartsList %v", r.configVersion(), v+1, r.list(1, desc.AttributePartsList))
+	}
+}
+
+// A Prune that fails part way still increases ConfigurationVersion for the devices it
+// removed (review 2026-12-16).
+func TestPrunePartialFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	r.plug("a", "A")
+	r.plug("b", "B")
+	r.start()
+	v := r.configVersion()
+	retired := 0
+	r.store.failSet = func(k string) bool {
+		if strings.HasPrefix(k, "bridge.dev.") {
+			retired++
+			return retired > 1 // the second record cannot be retired
+		}
+		return false
+	}
+	gone, err := r.b.Prune()
+	if !errors.Is(err, errDisk) || len(gone) != 1 {
+		t.Fatalf("Prune: %v %v", gone, err)
+	}
+	if got := r.configVersion(); got != v+1 {
+		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
 	}
 }

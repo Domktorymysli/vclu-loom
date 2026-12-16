@@ -110,3 +110,22 @@ func TestBridgeUnreachableFails(t *testing.T) {
 	}
 	s.noLeaks(c)
 }
+
+// A device removed while its callback waits: the callback does not run and the
+// command gets FAILURE (review 2026-12-16).
+func TestBridgeRemoveDropsQueuedCallback(t *testing.T) {
+	s := newSlowBridge(t)
+	s.sent = nil
+	c := s.send(uint32(oo.CommandOff))
+	if err := s.br.Remove(plugUID); err != nil {
+		t.Fatal(err)
+	}
+	s.run()
+	if len(s.sent) != 0 {
+		t.Fatalf("callback ran after Remove: %v", s.sent)
+	}
+	if st := callStatus(t, c); st != im.Failure {
+		t.Fatalf("%v, want FAILURE", st)
+	}
+	s.noLeaks(c)
+}

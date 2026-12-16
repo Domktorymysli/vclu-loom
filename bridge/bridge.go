@@ -338,13 +338,19 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 		if !e.HasDeviceType(BridgedNode.ID) {
 			e.Types = append(e.Types, BridgedNode)
 		}
+		// Increased before anything is exposed: a failure leaves nothing to undo.
+		first := !r.Active
+		if first {
+			if err := b.n.ConfigurationChanged(); err != nil {
+				return err
+			}
+		}
 		bd = newBridged(d.UniqueID, e, info)
 		if err := b.n.Attach(e.ID, bd); err != nil {
 			return err
 		}
 		// Stored only once attached: an Active record of a device that never appeared
 		// would let Prune delete the state of whatever holds its endpoint.
-		first := !r.Active
 		saved := *r
 		r.Active, r.Name = true, d.Name
 		if err := b.save(r); err != nil {
@@ -354,9 +360,6 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 		}
 		b.present[d.UniqueID] = bd
 		b.partsChanged()
-		if first {
-			return b.n.ConfigurationChanged()
-		}
 		return nil
 	})
 	if err != nil {
@@ -366,22 +369,18 @@ func (b *Bridge) Add(d Device, e *endpoint.Endpoint) (*Bridged, error) {
 }
 
 // Remove takes a device away: its endpoint and stored state go, its number stays
-// with its UniqueID and is never given to another device.
+// with its UniqueID and is never given to another device. A storage error is
+// returned, but the device is removed and can be added again.
 func (b *Bridge) Remove(uniqueID string) error {
 	return b.n.Do(func() error {
 		bd := b.present[uniqueID]
 		if bd == nil {
 			return ErrUnknown
 		}
-		if err := b.n.Detach(bd.ID); err != nil {
-			return err
-		}
+		err := b.n.Detach(bd.ID) // the endpoint is gone also when its state could not be deleted
 		delete(b.present, uniqueID)
 		b.partsChanged()
-		if err := b.retire(b.known[uniqueID]); err != nil {
-			return err
-		}
-		return b.n.ConfigurationChanged()
+		return errors.Join(err, b.retire(b.known[uniqueID]), b.n.ConfigurationChanged())
 	})
 }
 
@@ -396,22 +395,24 @@ func (b *Bridge) retire(r *record) error {
 func (b *Bridge) Prune() ([]string, error) {
 	var gone []string
 	err := b.n.Do(func() error {
+		var err error
 		for uid, r := range b.known {
 			if !r.Active || b.present[uid] != nil {
 				continue
 			}
-			if err := node.DeleteState(b.store, r.EP); err != nil {
-				return err
+			if err = node.DeleteState(b.store, r.EP); err != nil {
+				break
 			}
-			if err := b.retire(r); err != nil {
-				return err
+			if err = b.retire(r); err != nil {
+				break
 			}
 			gone = append(gone, uid)
 		}
 		if len(gone) == 0 {
-			return nil
+			return err
 		}
-		return b.n.ConfigurationChanged()
+		// The devices removed before a failure count too.
+		return errors.Join(err, b.n.ConfigurationChanged())
 	})
 	slices.Sort(gone)
 	return gone, err
