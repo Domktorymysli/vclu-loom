@@ -613,3 +613,25 @@ func TestReAddAfterRemoveStorageFailure(t *testing.T) {
 		t.Errorf("re-added OnOff %v %v, want false", on, err)
 	}
 }
+
+// Env of a retired device whose endpoint the application took fails and leaves that
+// endpoint's state alone (review 2026-12-16).
+func TestEnvRetiredOnTakenEndpoint(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if err := r.b.Remove("a"); err != nil {
+		t.Fatal(err)
+	}
+	r.start()
+	if err := r.n.AddEndpoint(ep, r.cluster(1, desc.ID)); err != nil { // the native endpoint
+		t.Fatal(err)
+	}
+	native := endpoint.AttrPrefix(ep) + "native"
+	_ = r.store.Set(native, []byte{1})
+	if _, err := r.b.Env("a"); err == nil {
+		t.Error("Env on a taken endpoint succeeded")
+	}
+	if _, err := r.store.Get(native); err != nil {
+		t.Errorf("state of endpoint %d deleted: %v", ep, err)
+	}
+}

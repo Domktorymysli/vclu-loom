@@ -285,6 +285,9 @@ func (b *Bridge) Env(uniqueID string) (*endpoint.Env, error) {
 		if r.Active {
 			return nil
 		}
+		if b.n.Clusters(id) != nil { // the application's endpoint: its state is not ours
+			return fmt.Errorf("bridge: endpoint %d of %q is taken", id, uniqueID)
+		}
 		// A retired device has no state: clear what a failed Remove left behind.
 		return node.DeleteState(b.store, id)
 	})
