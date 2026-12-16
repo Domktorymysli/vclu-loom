@@ -635,3 +635,20 @@ func TestEnvRetiredOnTakenEndpoint(t *testing.T) {
 		t.Errorf("state of endpoint %d deleted: %v", ep, err)
 	}
 }
+
+// An Active device keeps its cluster state across a restart: re-added on the same
+// endpoint, its OnOff is still on (review 2026-12-16).
+func TestActiveStateSurvivesRestart(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if _, err := et.Invoke(r.cluster(ep, onoff.ID), uint32(onoff.CommandOn), nil); err != nil {
+		t.Fatal(err)
+	}
+	r.start()
+	if got := r.plug("a", "A"); got != ep {
+		t.Fatalf("re-added on endpoint %d, want %d", got, ep)
+	}
+	if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || !on {
+		t.Errorf("OnOff after restart %v %v, want true", on, err)
+	}
+}
