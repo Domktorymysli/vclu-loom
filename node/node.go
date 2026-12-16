@@ -257,6 +257,14 @@ func (n *Node) Receive(p transport.Packet) {
 // Fabrics returns the fabric table.
 func (n *Node) Fabrics() *fabric.Table { return n.fabrics }
 
+// RemoveFabric removes a fabric as the RemoveFabric command does (11.18.6.12): the Leave
+// event (11.1.6.3), its ACL entries, group keys, scenes, events, sessions and subscriptions;
+// an unknown index is fabric.ErrNotFound. After the last fabric no window opens (as
+// connectedhomeip); OpenCommissioningWindow opens one. Waits for the loop, like Add.
+func (n *Node) RemoveFabric(index uint8) error {
+	return n.Do(func() error { return n.root.RemoveFabric(index) })
+}
+
 // Sessions returns the session manager.
 func (n *Node) Sessions() *session.Manager { return n.sm }
 

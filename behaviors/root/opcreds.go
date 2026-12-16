@@ -441,6 +441,29 @@ func (c *operationalCredentials) updateLabel(ctx *im.Context, r *tlv.Reader) (im
 	return nocResponse(oc.NodeOperationalCertStatusOK, ctx.Fabric()), nil
 }
 
+// RemoveFabric removes a fabric as the RemoveFabric command does (11.18.6.12), for the
+// application (a "remove" button); on the loop. An unknown index is fabric.ErrNotFound.
+func (r *Root) RemoveFabric(index uint8) error {
+	if r.cfg.Fabrics.Get(index) == nil {
+		return fabric.ErrNotFound
+	}
+	return r.removeFabric(index)
+}
+
+// removeFabric records Leave (11.1.6.3), then drops the fabric with its data and sessions.
+func (r *Root) removeFabric(index uint8) error {
+	r.leave(index)
+	if fs := r.FailSafe; fs.ArmedFor(index) {
+		fs.Expire() // full cleanup (11.10.7.2.2): reverts a pending fabric, restarts PASE in an open window
+	}
+	err := r.cfg.Fabrics.Remove(index) // OnRemove: subscriptions, events, resumption, ACL, group keys, scenes
+	r.cfg.Sessions.CloseFabric(index)
+	if errors.Is(err, fabric.ErrNotFound) {
+		err = nil // a pending fabric the fail-safe expiry reverted
+	}
+	return err
+}
+
 // removeFabric is RemoveFabric (11.18.6.12). Removing the accessing fabric answers
 // first and removes after (its session closes with it).
 func (c *operationalCredentials) removeFabric(ctx *im.Context, r *tlv.Reader) (im.Response, error) {
@@ -452,14 +475,7 @@ func (c *operationalCredentials) removeFabric(ctx *im.Context, r *tlv.Reader) (i
 	if c.r.cfg.Fabrics.Get(index) == nil {
 		return nocResponse(oc.NodeOperationalCertStatusInvalidFabricIndex, 0), nil
 	}
-	remove := func() {
-		c.r.leave(index)
-		if fs := c.r.FailSafe; fs.ArmedFor(index) {
-			fs.Expire() // full cleanup (11.10.7.2.2): reverts a pending fabric, restarts PASE in an open window
-		}
-		_ = c.r.cfg.Fabrics.Remove(index) // OnRemove: sessions, resumption, ACL
-		c.r.cfg.Sessions.CloseFabric(index)
-	}
+	remove := func() { _ = c.r.removeFabric(index) }
 	if index == ctx.Fabric() {
 		ctx.After(remove)
 	} else {

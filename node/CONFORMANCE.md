@@ -29,6 +29,7 @@ followed by CASE and a read. The interop check against chip-tool itself is `cont
 | 8.5 a subscriber (min 0) gets OnOff after Toggle and after an application Report; a 10 s fade gives at most 13 CurrentLevel reports, the last one 1 (quiet steps, 7.7.8) | TestLightSubscription |
 | 9.5.6.4 PartsList of endpoint 0 reported after Remove and Add; a concrete path into the removed endpoint reports UNSUPPORTED_ENDPOINT, a wildcard one drops it; after Add both report the endpoint again | TestLightPartsListReported, TestLightRemoveSubscriptions |
 | 9.2.11 ConfigurationVersion grows with `ConfigurationChanged` and survives a restart | TestSpecConfigurationVersion |
+| 11.18.6.12 `Node.RemoveFabric` (the application's remove): as the command, Leave (11.1.6.3) seen by the other fabric's subscriber, the fabric's ACL, sessions and subscription gone, the other fabric unaffected; unknown index ErrNotFound; after the last fabric no window until `OpenCommissioningWindow`; from another goroutine through the loop | TestRemoveFabric, TestRemoveFabricFromOtherGoroutine |
 | 4.3.1, 4.3.1.3 _matterc._udp with _L/_S/_V/_T/_CM and D, VP, CM, DT while the window is open; 4.3.2 _matter._tcp from AddNOC (11.18.6.8 step 6); goodbyes on window close and RemoveFabric (over mdns.MemNetwork) | TestSpecMDNSRecords |
 
 ## Deliberate choices
@@ -36,6 +37,7 @@ followed by CASE and a read. The interop check against chip-tool itself is `cont
 | Where | Spec / CHIP | Us | Why |
 |---|---|---|---|
 | Commissioning window at start | 5.4.2.3.1: at least 3 and at most 15 minutes; 5.4.2.2: re-opened by a user action | opened when the node has no fabric for `Config.WindowTimeout` (15 minutes by default, 3 to 15 accepted); the application re-opens it with `OpenCommissioningWindow`, also after 20 failed PASE attempts closed it | no Extended Announcement (5.4.2.3.3): the advertisement carries VID and PID |
+| Last fabric removed | 11.18.6.12 item 1 deletes the node's Matter data; nothing reopens the window. connectedhomeip `Server::ServerFabricDelegate::OnFabricRemoved` does not open one (only at `Server::Init` with no fabric); some platform examples factory-reset (silabs `BaseApplication.cpp`) | no window until the next start or `OpenCommissioningWindow` | a removal from a phone must not leave the node open to anyone nearby; the application decides |
 | Advertising | 4.3 | through the `Advertiser` interface: `MDNS` over an `mdns.Responder`, or `NopAdvertiser`. The operational record appears at AddNOC, not CommissioningComplete (11.18.6.8 step 6), and goes with a reverted or removed fabric. No IC key (4.3.2.7 is for NFC commissioning) and no SII/SAI keys (defaults apply) | |
 | Session parameters | 4.13.1 | MRP defaults plus DataModelRevision 21, InteractionModelRevision 13, SpecificationVersion 1.6.1, MaxPathsPerInvoke 1 in PASE and CASE | the revisions we implement |
 | Time | 3.5.6 | no trusted time: Last Known Good Time from `Config.BuildTime` and committed fabrics | as `fabric` |

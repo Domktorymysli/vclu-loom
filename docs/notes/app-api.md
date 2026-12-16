@@ -35,6 +35,10 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
   `Config.WindowTimeout` (15 minutes by default; 5.4.2.3.1 allows 3 to 15). The application
   re-opens it on a user action with `OpenCommissioningWindow(0)`, also after 20 failed PASE
   attempts closed it.
+- **Fabrics**: `RemoveFabric(index)` (any goroutine, waits for the loop) removes a paired
+  ecosystem as its RemoveFabric command would: Leave event, ACL, group keys, scenes, events,
+  sessions and subscriptions of that fabric; the others stay. After the last one the window
+  stays closed until `OpenCommissioningWindow`. `Fabrics()` and `Sessions()` are loop-only, for reading.
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change
   of endpoint 0 goes through the change hook. `Remove` deletes `attr.<ep>.*` and `scenes.<ep>.*`,
