@@ -17,6 +17,7 @@ import (
 	bi "github.com/Domktorymysli/vclu-loom/clusters/basicinformation"
 	brbinfo "github.com/Domktorymysli/vclu-loom/clusters/bridgeddevicebasicinformation"
 	desc "github.com/Domktorymysli/vclu-loom/clusters/descriptor"
+	"github.com/Domktorymysli/vclu-loom/clusters/onoff"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	et "github.com/Domktorymysli/vclu-loom/endpoint/endpointtest"
@@ -34,6 +35,8 @@ type rig struct {
 	n     *node.Node
 	b     *bridge.Bridge
 	cfg   bridge.Config
+	// changes are the attribute changes the node reported.
+	changes []endpoint.Change
 }
 
 func newRig(t *testing.T, cfg bridge.Config) *rig {
@@ -69,7 +72,8 @@ func (s *faultyStore) Set(k string, v []byte) error {
 func (r *rig) start() {
 	r.t.Helper()
 	n, err := node.New(node.Config{Store: r.store, Clock: clock.NewFake(time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)),
-		Info: root.BasicInfo{VendorID: 0xFFF1, ProductID: 0x8000, UniqueID: "bridge-test"}, Passcode: 20202021, Discriminator: 3840})
+		Info: root.BasicInfo{VendorID: 0xFFF1, ProductID: 0x8000, UniqueID: "bridge-test"}, Passcode: 20202021, Discriminator: 3840,
+		OnAttributeChanged: func(c endpoint.Change) { r.changes = append(r.changes, c) }})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -494,6 +498,8 @@ func TestLoadSkipsTakenEndpoints(t *testing.T) {
 func TestRemoveStorageFailure(t *testing.T) {
 	r := newRig(t, bridge.Config{})
 	ep := r.plug("a", "A")
+	v := r.configVersion()
+	r.changes = nil
 	r.store.failKeys = true
 	if err := r.b.Remove("a"); !errors.Is(err, errDisk) {
 		t.Fatalf("Remove: %v", err)
@@ -501,6 +507,13 @@ func TestRemoveStorageFailure(t *testing.T) {
 	r.store.failKeys = false
 	if d := r.b.Devices(); len(d) != 0 || slices.Contains(r.list(1, desc.AttributePartsList), uint64(ep)) {
 		t.Fatalf("devices %v, PartsList %v", d, r.list(1, desc.AttributePartsList))
+	}
+	rootParts := endpoint.Change{Endpoint: 0, Cluster: desc.ID, Attribute: uint32(desc.AttributePartsList)}
+	if !slices.Contains(r.changes, rootParts) || slices.Contains(r.list(0, desc.AttributePartsList), uint64(ep)) {
+		t.Errorf("root PartsList not reported (changes %v) or still lists %d: %v", r.changes, ep, r.list(0, desc.AttributePartsList))
+	}
+	if got := r.configVersion(); got != v+1 {
+		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
 	}
 	if err := r.b.Remove("a"); !errors.Is(err, bridge.ErrUnknown) {
 		t.Errorf("second Remove: %v", err)
@@ -559,5 +572,83 @@ func TestPrunePartialFailure(t *testing.T) {
 	}
 	if got := r.configVersion(); got != v+1 {
 		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
+	}
+}
+
+// A device whose record cannot be retired stays to prune: a retried Prune removes it
+// and increases ConfigurationVersion (review 2026-12-16).
+func TestPruneRetireFailureRetried(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	r.plug("a", "A")
+	r.start()
+	v := r.configVersion()
+	r.store.failSet = func(k string) bool { return strings.HasPrefix(k, "bridge.dev.") }
+	if gone, err := r.b.Prune(); !errors.Is(err, errDisk) || len(gone) != 0 {
+		t.Fatalf("Prune: %v %v", gone, err)
+	}
+	r.store.failSet = nil
+	if gone, err := r.b.Prune(); err != nil || !slices.Equal(gone, []string{"a"}) {
+		t.Fatalf("retried Prune: %v %v", gone, err)
+	}
+	if got := r.configVersion(); got != v+1 {
+		t.Errorf("ConfigurationVersion %d, want %d", got, v+1)
+	}
+}
+
+// State left by a Remove that could not delete it is not loaded when the device is
+// added again (review 2026-12-16).
+func TestReAddAfterRemoveStorageFailure(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if _, err := et.Invoke(r.cluster(ep, onoff.ID), uint32(onoff.CommandOn), nil); err != nil {
+		t.Fatal(err)
+	}
+	r.store.failKeys = true
+	if err := r.b.Remove("a"); !errors.Is(err, errDisk) {
+		t.Fatalf("Remove: %v", err)
+	}
+	r.store.failKeys = false
+	r.plug("a", "A")
+	if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || on {
+		t.Errorf("re-added OnOff %v %v, want false", on, err)
+	}
+}
+
+// Env of a retired device whose endpoint the application took fails and leaves that
+// endpoint's state alone (review 2026-12-16).
+func TestEnvRetiredOnTakenEndpoint(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if err := r.b.Remove("a"); err != nil {
+		t.Fatal(err)
+	}
+	r.start()
+	if err := r.n.AddEndpoint(ep, r.cluster(1, desc.ID)); err != nil { // the native endpoint
+		t.Fatal(err)
+	}
+	native := endpoint.AttrPrefix(ep) + "native"
+	_ = r.store.Set(native, []byte{1})
+	if _, err := r.b.Env("a"); err == nil {
+		t.Error("Env on a taken endpoint succeeded")
+	}
+	if _, err := r.store.Get(native); err != nil {
+		t.Errorf("state of endpoint %d deleted: %v", ep, err)
+	}
+}
+
+// An Active device keeps its cluster state across a restart: re-added on the same
+// endpoint, its OnOff is still on (review 2026-12-16).
+func TestActiveStateSurvivesRestart(t *testing.T) {
+	r := newRig(t, bridge.Config{})
+	ep := r.plug("a", "A")
+	if _, err := et.Invoke(r.cluster(ep, onoff.ID), uint32(onoff.CommandOn), nil); err != nil {
+		t.Fatal(err)
+	}
+	r.start()
+	if got := r.plug("a", "A"); got != ep {
+		t.Fatalf("re-added on endpoint %d, want %d", got, ep)
+	}
+	if on, err := et.ReadBool(r.cluster(ep, onoff.ID), uint32(onoff.AttributeOnOff)); err != nil || !on {
+		t.Errorf("OnOff after restart %v %v, want true", on, err)
 	}
 }

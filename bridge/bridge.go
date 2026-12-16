@@ -278,10 +278,18 @@ func (b *Bridge) Env(uniqueID string) (*endpoint.Env, error) {
 			return ErrExists
 		}
 		r, err := b.assign(uniqueID)
-		if r != nil {
-			id = r.EP
+		if err != nil {
+			return err
 		}
-		return err
+		id = r.EP
+		if r.Active {
+			return nil
+		}
+		if b.n.Clusters(id) != nil { // the application's endpoint: its state is not ours
+			return fmt.Errorf("bridge: endpoint %d of %q is taken", id, uniqueID)
+		}
+		// A retired device has no state: clear what a failed Remove left behind.
+		return node.DeleteState(b.store, id)
 	})
 	if err != nil {
 		return nil, err
@@ -403,7 +411,9 @@ func (b *Bridge) Prune() ([]string, error) {
 			if err = node.DeleteState(b.store, r.EP); err != nil {
 				break
 			}
+			saved := *r
 			if err = b.retire(r); err != nil {
+				*r = saved // still Active: a retried Prune removes it
 				break
 			}
 			gone = append(gone, uid)
