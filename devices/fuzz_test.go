@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/bridgedinfo"
+	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	et "github.com/Domktorymysli/vclu-loom/endpoint/endpointtest"
 	"github.com/Domktorymysli/vclu-loom/im"
@@ -41,17 +42,24 @@ func FuzzLight(f *testing.F) {
 }
 
 // FuzzBridgeDevices sends arbitrary writes and commands from the network to every
-// server of the M3 devices and of a Bridged Device Basic Information server; nothing
-// may panic, and a NodeLabel never exceeds 32 bytes.
+// server of the M3 devices, a window covering and a Bridged Device Basic Information
+// server; nothing may panic, a NodeLabel never exceeds 32 bytes and a covering's
+// targets stay within 0..10000.
 func FuzzBridgeDevices(f *testing.F) {
 	f.Add(uint8(0), uint8(5), []byte{0x0C, 0x03, 'a', 'b', 'c'}, true)
 	f.Add(uint8(1), uint8(0), []byte{0x15, 0x18}, false)
 	f.Add(uint8(3), uint8(0x80), []byte{0x15, 0x26, 0x00, 0x10, 0x27, 0x00, 0x00, 0x26, 0x01, 0x30, 0x75, 0x00, 0x00, 0x18}, false)
+	f.Add(uint8(20), uint8(0x05), []byte{0x15, 0x25, 0x00, 0x10, 0x27, 0x18}, false) // GoToLiftPercentage 10000
+	f.Add(uint8(20), uint8(0x17), []byte{0x04, 0x0F}, true)                          // Mode
 	f.Fuzz(func(t *testing.T, server, id uint8, data []byte, write bool) {
 		env, clk, _ := et.Env(nil)
 		temp, _ := NewTemperatureSensor(env, SensorConfig{})
 		hum, _ := NewHumiditySensor(env, SensorConfig{})
 		sw, _ := NewGenericSwitch(env, SensorConfig{})
+		cover, err := NewWindowCovering(env, coverConfig(true))
+		if err != nil {
+			t.Fatal(err)
+		}
 		info, err := bridgedinfo.New(env, bridgedinfo.Config{UniqueID: "u"})
 		if err != nil {
 			t.Fatal(err)
@@ -59,7 +67,7 @@ func FuzzBridgeDevices(f *testing.F) {
 		var servers []im.Cluster
 		for _, e := range []*endpoint.Endpoint{temp.Endpoint, hum.Endpoint, sw.Endpoint,
 			NewContactSensor(env, SensorConfig{}).Endpoint, NewOccupancySensor(env, SensorConfig{}).Endpoint,
-			NewOnOffPlugInUnit(env, OnOffConfig{}).Endpoint} {
+			NewOnOffPlugInUnit(env, OnOffConfig{}).Endpoint, cover.Endpoint} {
 			servers = append(servers, e.Clusters()...)
 		}
 		servers = append(servers, info)
@@ -76,6 +84,11 @@ func FuzzBridgeDevices(f *testing.F) {
 		clk.Advance(time.Hour)
 		if len(info.NodeLabel()) > bridgedinfo.MaxString {
 			t.Fatalf("NodeLabel of %d bytes", len(info.NodeLabel()))
+		}
+		for _, v := range []dm.Nullable[uint16]{cover.Covering.TargetLift(), cover.Covering.TargetTilt()} {
+			if x, ok := v.Get(); ok && x > 10000 {
+				t.Fatalf("target %d", x)
+			}
 		}
 	})
 }
