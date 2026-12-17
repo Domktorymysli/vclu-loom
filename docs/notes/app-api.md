@@ -126,6 +126,14 @@ _ = cover.Covering.ReportLift(2500)              // where it is; during a move, 
 _ = cover.Covering.ReportLiftMotion(windowcovering.Closing) // also from a wall switch; ReportTiltMotion for the slats
 _ = cover.Covering.ReportLiftMotion(windowcovering.Stopped) // the target becomes the position
 
+env, _ = br.Env("CLU212345678.THE0001")
+th, _ := devices.NewThermostat(env, devices.ThermostatConfig{    // heating; 0.01 °C
+	SetHeatingSetpoint: func(c int16) error { return clu.SetPoint("CLU212345678.THE0001", c) },
+	SetSystemMode:      func(m thermostat.SystemModeEnum) error { return clu.Heat(m == thermostat.SystemModeHeat) },
+})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.THE0001", Name: "Living room"}, th.Endpoint)
+_ = th.Thermostat.ReportLocalTemperature(2134)   // also ReportHeatingSetpoint, ReportSystemMode, ReportHeating
+
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")
 _ = br.SetReachable("CLU212345678.ANA0001", false) // the CLU does not answer
@@ -148,7 +156,10 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   StartUp* are not applied, the stored value shows until the application's `Report`. `Report` the
   real state right after `Add`: until then a command equal to the stored value does not reach the callback.
 - **Commands**: bridged devices answer like native ones (Command results above); a device with
-  Reachable false gets FAILURE at once, without its callback (as connectedhomeip bridge-app).
+  Reachable false gets FAILURE at once for commands and attribute writes, without its callback
+  (as connectedhomeip bridge-app).
+  Attribute writes (a thermostat's setpoint, limits, SystemMode) are answered at once: the IM
+  holds only invoke responses; a failed callback reverts the value. SetpointRaiseLower waits.
 - **Window covering**: a command sets the target and OperationalStatus moves at once; it is
   answered when `GoToLift`/`GoToTilt`/`Stop` returned (an error: FAILURE, the target back to the
   last accepted one). The lift stops when a reported position reaches the target; for a stop

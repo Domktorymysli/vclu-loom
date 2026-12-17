@@ -17,8 +17,9 @@ answers FAILURE. 20 checks. Logs: `out/m3-bridge/`.
 
 Needs Docker and the image (arm64 only). Not in CI.
 
-Since the window covering (cover-1, endpoint 10) "extra" comes on endpoint 11 and the checks
-expect 2..10; the results below were taken before, with 2..9 and "extra" on 10.
+Since the window covering (cover-1, endpoint 10) and the thermostat (thermostat-1, 11) "extra"
+comes on endpoint 12 and the checks expect 2..11; the results below were taken before, with 2..9
+and "extra" on 10.
 
 ## Result on 15.12.2026 (M-series Mac, Docker Desktop, arm64): PASS (19/19)
 
