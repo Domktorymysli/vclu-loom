@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"runtime"
 	"strconv"
+
+	"github.com/Domktorymysli/vclu-loom/session"
 )
 
 // enter marks the calling goroutine as the loop until the returned func runs.
 func (n *Node) enter() func() {
 	prev := n.running.Swap(goid())
-	return func() { n.running.Store(prev) }
+	return func() {
+		n.running.Store(prev)
+		n.caseN.Store(int32(n.sm.Count(session.CASE)))
+	}
 }
 
 // onLoop reports whether the caller is the goroutine running the node's code now.

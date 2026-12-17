@@ -120,6 +120,7 @@ type Node struct {
 	apps       map[uint16]App
 	loop       bool          // Config.Post was given
 	running    atomic.Uint64 // the goroutine running node code now (Do from the loop runs inline)
+	caseN      atomic.Int32  // active CASE sessions after the last loop turn (CASESessions)
 
 	// commissioning window (5.4.2)
 	pase        *securechannel.Responder
@@ -268,11 +269,14 @@ func (n *Node) RemoveFabric(index uint8) error {
 // Sessions returns the session manager.
 func (n *Node) Sessions() *session.Manager { return n.sm }
 
-// CASESessions returns how many CASE sessions are active; waits for the loop, like Add.
+// CASESessions returns how many CASE sessions were active after the loop's last turn; it
+// never waits, so any goroutine (also the application's own loop code, or after Close) may call it.
+// Without a loop it counts at once, so only from the goroutine that runs the node.
 func (n *Node) CASESessions() int {
-	c := 0
-	_ = n.Do(func() error { c = n.sm.Count(session.CASE); return nil })
-	return c
+	if !n.loop {
+		return n.sm.Count(session.CASE)
+	}
+	return int(n.caseN.Load())
 }
 
 // Root returns the endpoint 0 clusters.
@@ -513,7 +517,8 @@ func (n *Node) Close() {
 	n.server.CloseSubscriptions()
 	n.server.CancelInvokes()
 	// CloseSession (4.11.1.4) on every session: a controller then opens a new one for its next
-	// request instead of timing it out on a session this node forgets at restart.
+	// request instead of timing it out on a session this node forgets at restart. The ShutDown
+	// report gets no MRP retransmission after it (best effort, 11.1.6.2).
 	for _, s := range n.sm.Active(0) {
 		if err := securechannel.CloseSession(n.ex, s); err != nil {
 			n.cfg.Logf("close session %d: %v", s.LocalSessionID(), err)
@@ -521,6 +526,7 @@ func (n *Node) Close() {
 	}
 	n.closeWindow()
 	n.caseResp.Close()
+	n.caseN.Store(0)
 }
 
 // closeWindow closes the commissioning window and stops PASE (5.4.2).
