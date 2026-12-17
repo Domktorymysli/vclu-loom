@@ -127,9 +127,10 @@ the application cluster servers at commit `3e201930b3019c69194a6cc46f3505584dffd
 temperature-measurement-server/tests/TestTemperatureMeasurementCluster,
 relative-humidity-measurement-server/tests/TestRelativeHumidityMeasurementCluster,
 boolean-state-server/tests/TestBooleanStateCluster, occupancy-sensor-server/tests/TestOccupancySensingCluster,
-switch-server/tests/TestSwitchCluster}.cpp`. `cert-yaml/` holds the
+switch-server/tests/TestSwitchCluster}.cpp`, and
+`src/app/clusters/window-covering-server/tests/TestWindowCoveringCluster.cpp`. `cert-yaml/` holds the
 certification test plans `src/app/tests/suites/certification/Test_TC_{OO,LVL,I,G,S,DESC}_*.yaml`
-of the same commit. The behaviors (`behaviors/onoff`, ...) port their cases by hand and cite file
+and `Test_TC_WNCV_{2,3,4}_*.yaml` (the server ones) of the same commit. The behaviors (`behaviors/onoff`, ...) port their cases by hand and cite file
 and line. Not used by the build.
 
 Update: refetch each file with the `gh api` command above, record the SHA, re-check the ports.

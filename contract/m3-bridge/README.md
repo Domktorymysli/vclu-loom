@@ -3,7 +3,7 @@
     contract/m3-bridge/run.sh
 
 Builds `cmd/loom-dut` for linux/arm64 and runs it with `-bridge` (Aggregator on endpoint 1, plug-1 2,
-light-1 3, dimmer-1 4, temp-1 5, hum-1 6, contact-1 7, occupancy-1 8, button-1 9) on UDP 5544 with
+light-1 3, dimmer-1 4, temp-1 5, hum-1 6, contact-1 7, occupancy-1 8, button-1 9, cover-1 10) on UDP 5544 with
 discriminator 1544, avahi and `chip-tool` from the `chip-cert-bins` image `contract/cert/run.sh`
 pins, in one host-networked container (see `contract/m1/README.md`). chip-tool commissions node
 0x12344321 with the DUT's QR code (`pairing code`), reads the PartsLists, a bridged plug's
@@ -16,6 +16,9 @@ the devices are on the same endpoints. A toggle of the plug while the DUT report
 answers FAILURE. 20 checks. Logs: `out/m3-bridge/`.
 
 Needs Docker and the image (arm64 only). Not in CI.
+
+Since the window covering (cover-1, endpoint 10) "extra" comes on endpoint 11 and the checks
+expect 2..10; the results below were taken before, with 2..9 and "extra" on 10.
 
 ## Result on 15.12.2026 (M-series Mac, Docker Desktop, arm64): PASS (19/19)
 

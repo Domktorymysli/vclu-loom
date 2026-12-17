@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -16,8 +17,8 @@ import (
 )
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
-// On a fresh store they get endpoints 2 (plug) to 9 (button); "extra" (a plug) comes
-// and goes with SIGUSR2 or the app pipe.
+// On a fresh store they get endpoints 2 (plug) to 9 (button) and 10 (a window covering
+// with a simulated motor); "extra" (a plug) comes and goes with SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n     *node.Node
 	br    *bridge.Bridge
@@ -27,6 +28,7 @@ type dutBridge struct {
 	cont  *devices.ContactSensor
 	occ   *devices.OccupancySensor
 	btn   *devices.GenericSwitch
+	cover *coverMotor
 	lo    lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
@@ -75,6 +77,30 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 				}
 				return d.btn.Endpoint, nil
 			})
+		},
+		func() error {
+			m := &coverMotor{logf: logf}
+			err := d.add("cover-1", "Shutter", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				c, err := devices.NewWindowCovering(env, devices.WindowCoveringConfig{Tilt: true,
+					GoToLift: func(p uint16) error { return m.goTo(0, p) },
+					GoToTilt: func(p uint16) error { return m.goTo(1, p) },
+					Stop:     m.stop})
+				if err != nil {
+					return nil, err
+				}
+				m.cover = c.Covering
+				lift, _ := c.Covering.CurrentLift().Get() // the stored position: where the motor stopped
+				tilt, _ := c.Covering.CurrentTilt().Get()
+				m.pos = [2]uint16{lift, tilt}
+				return c.Endpoint, nil
+			})
+			if err != nil {
+				return err
+			}
+			d.cover = m
+			_ = m.cover.ReportLift(m.pos[0]) // the real state right after Add
+			_ = m.cover.ReportTilt(m.pos[1])
+			return m.cover.ReportMotion(windowcovering.Stopped, windowcovering.Stopped)
 		},
 	}
 	for _, s := range steps {

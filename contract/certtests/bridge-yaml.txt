@@ -9,3 +9,18 @@ Test_TC_OO_2_1 --endpoint 2
 Test_TC_OO_2_2 --endpoint 2
 Test_TC_LVL_2_1 --endpoint 4
 Test_TC_I_2_1 --endpoint 5
+# Window Covering on 10 (simulated motor, 5 s full travel). Not WNCV_4_5: it reboots the DUT (PICS_SDK_CI_ONLY).
+Test_TC_WNCV_2_1 --endpoint 10
+Test_TC_WNCV_2_2 --endpoint 10
+Test_TC_WNCV_2_3 --endpoint 10
+Test_TC_WNCV_2_4 --endpoint 10
+Test_TC_WNCV_2_5 --endpoint 10
+Test_TC_WNCV_3_1 --endpoint 10
+Test_TC_WNCV_3_2 --endpoint 10
+Test_TC_WNCV_3_3 --endpoint 10
+Test_TC_WNCV_3_4 --endpoint 10
+Test_TC_WNCV_3_5 --endpoint 10
+Test_TC_WNCV_4_1 --endpoint 10
+Test_TC_WNCV_4_2 --endpoint 10
+Test_TC_WNCV_4_3 --endpoint 10
+Test_TC_WNCV_4_4 --endpoint 10

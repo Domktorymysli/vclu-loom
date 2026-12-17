@@ -1,5 +1,6 @@
 # PICS of cmd/loom-dut -bridge: Root Node (0), Aggregator (1), bridged plug 2, On/Off Light 3,
-# Dimmable Light 4, Temperature 5, Humidity 6, Contact 7, Occupancy 8, Generic Switch 9.
+# Dimmable Light 4, Temperature 5, Humidity 6, Contact 7, Occupancy 8, Generic Switch 9,
+# Window Covering 10.
 # Endpoint 0 and the light clusters as loom-dut-light.pics; codes from connectedhomeip
 # src/app/tests/suites/certification/ci-pics-values (image commit).
 # Core: an Ethernet commissionee, no BLE, no TCP, not sleepy
@@ -359,3 +360,36 @@ SWTCH.S.E03=1
 SWTCH.S.E04=1
 SWTCH.S.E05=1
 SWTCH.S.E06=1
+
+# Window Covering (endpoint 10, cover-1): Lift and Tilt, both position aware, the
+# percentages; no AbsolutePosition, no NumberOfActuations, no SafetyStatus
+WNCV.S=1
+WNCV.S.F00=1
+WNCV.S.F01=1
+WNCV.S.F02=1
+WNCV.S.F03=0
+WNCV.S.F04=1
+WNCV.S.A0000=1
+WNCV.S.A0005=0
+WNCV.S.A0006=0
+WNCV.S.A0007=1
+WNCV.S.A0008=1
+WNCV.S.A0009=1
+WNCV.S.A000a=1
+WNCV.S.A000b=1
+WNCV.S.A000c=1
+WNCV.S.A000d=1
+WNCV.S.A000e=1
+WNCV.S.A000f=1
+WNCV.S.A0017=1
+WNCV.S.A001a=0
+WNCV.S.C00.Rsp=1
+WNCV.S.C01.Rsp=1
+WNCV.S.C02.Rsp=1
+WNCV.S.C04.Rsp=0
+WNCV.S.C05.Rsp=1
+WNCV.S.C07.Rsp=0
+WNCV.S.C08.Rsp=1
+WNCV.S.M.Reversal=1
+WNCV.S.M.Calibration=1
+WNCV.S.M.Maintenance=1
