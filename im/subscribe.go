@@ -22,7 +22,7 @@ const (
 	DefaultMaxSubscriptions = 48
 	// Report transactions in flight per session and in all: subscribers that never answer cannot
 	// hold the exchange pool; the rest of it stays for exchanges peers open.
-	MaxReportsPerSession = 2
+	MaxReportsPerSession = 8
 	MaxReportsInFlight   = 16
 	// reportRetry is the wait before a report that found no free exchange tries again.
 	reportRetry = time.Second
@@ -404,6 +404,18 @@ func (sub *subscription) schedule() {
 	}
 	d := max(due.Sub(now), 0)
 	sub.timer = sub.s.cfg.Clock.AfterFunc(d, func() { sub.s.cfg.Post(sub.fire) })
+}
+
+// reportDue starts at once the reports that are due after a request changed attributes,
+// so they leave before the answer to the peer's next request (CHIP runs its reporting
+// engine right after a write or command; TC_FAN_3_1 counts reports after such a read).
+func (s *Server) reportDue() {
+	now := s.cfg.Clock.Now()
+	for _, sub := range slices.Clone(s.subs) {
+		if sub.active && !sub.gone && sub.report == nil && !sub.waiting && sub.pending() && !now.Before(sub.last.Add(sub.min)) {
+			sub.startReport()
+		}
+	}
 }
 
 func (sub *subscription) pending() bool { return len(sub.dirty) > 0 || sub.urgent }

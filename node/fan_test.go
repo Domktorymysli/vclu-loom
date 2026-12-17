@@ -297,3 +297,36 @@ func TestFanRestart(t *testing.T) {
 		t.Errorf("after Report: currents %d %d", f.attr(fc.AttributePercentCurrent), f.attr(fc.AttributeSpeedCurrent))
 	}
 }
+
+// TC_FAN_3_1 step 6 subscribes to each Fan Control attribute separately (5 subscriptions on
+// one session), writes FanMode Low, Medium, High, reads FanMode after each write and then
+// counts the reports: every report a write causes must leave before the answer to the
+// controller's next request, or the last PercentSetting report arrives after the count.
+// Here: each write's reports arrive with its answer, without the clock moving.
+func TestFanReportsBeforeNextAnswer(t *testing.T) {
+	f := newFanRig(t)
+	var sub *collector
+	for _, a := range []fc.AttributeID{fc.AttributePercentSetting, fc.AttributePercentCurrent, fc.AttributeFanMode,
+		fc.AttributeSpeedSetting, fc.AttributeSpeedCurrent} {
+		sub = f.subscribe(0, 60, attr(f.ep, fc.ID, uint32(a)))
+	}
+	f.wait(time.Second)
+	sub.take()
+	for _, c := range []struct {
+		mode           fc.FanModeEnum
+		percent, speed uint64
+	}{{fc.FanModeLow, 33, 1}, {fc.FanModeMedium, 66, 5}, {fc.FanModeHigh, 100, 10}} {
+		f.ok("FanMode", f.set(fc.AttributeFanMode, n64(uint64(c.mode))))
+		reps := attrReports(sub.take())
+		modes, percents, speeds := fanValues(t, reps, fc.AttributeFanMode), fanValues(t, reps, fc.AttributePercentSetting),
+			fanValues(t, reps, fc.AttributeSpeedSetting)
+		if len(modes) != 1 || len(percents) != 1 || percents[0] != c.percent || len(speeds) != 1 || speeds[0] != c.speed {
+			t.Fatalf("mode %d: FanMode reports %v, PercentSetting %v, SpeedSetting %v", c.mode, modes, percents, speeds)
+		}
+		if got := f.attr(fc.AttributeFanMode); got != uint64(c.mode) {
+			t.Fatalf("FanMode %d, want %d", got, c.mode)
+		}
+		f.run() // the fan takes it: the currents are reported in turn
+		sub.take()
+	}
+}

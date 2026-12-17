@@ -107,6 +107,10 @@ Rerun on 15.12.2026 after the rebase on the deferred command responses (bridged 
 after their callbacks, FAILURE when unreachable): the same, python 13 pass / 2 fail (the same two) /
 1 not applicable, YAML 9/9.
 
-Fan (endpoint 12, 17.12.2026): TC_FAN_2_1, 3_1, 3_2, 3_5 and Test_TC_FAN_2_2 are in the lists, not
-run yet (no Docker when they were added); their checks run in Go in `behaviors/fancontrol` and
-`node/fan_test.go`.
+Fan (endpoint 12, 17.12.2026): TC_FAN_2_1, 3_1, 3_2, 3_5 and Test_TC_FAN_2_2 pass. TC_FAN_3_1 failed
+first ("3 != 2 Number of FanMode reports doesn't match the number of PercentSetting reports"): it
+subscribes to each attribute separately (5 subscriptions on one session) and counts the reports
+right after reading FanMode, but our reports went out from a timer after the write's answer, at
+most 2 per session in flight, so the last PercentSetting report came after the count. Reports due
+after a request now start before the next request is handled, up to 8 per session (node
+TestFanReportsBeforeNextAnswer); TC_FAN_3_1 then passed 4 runs of 4.

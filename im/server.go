@@ -194,6 +194,7 @@ func (h *handler) OnMessage(e *exchange.Exchange, ph *message.ProtocolHeader, pa
 	h.ex = e
 	h.onMessage(e, ph, payload)
 	h.s.CheckVersions() // a write or a command may have changed attributes
+	h.s.reportDue()
 }
 
 func (h *handler) onMessage(e *exchange.Exchange, ph *message.ProtocolHeader, payload []byte) {
