@@ -121,3 +121,10 @@ Rerun on 17.12.2026 with the Window Covering (10), Thermostat (11) and Fan (12),
 change above: python 18 pass / 2 fail / 1 not applicable (the same two: TC_DeviceConformance with
 only Operational Credentials 0x0C-0x0E, TC_OO_2_7 KeySetWrite), YAML 25/25 (14 WNCV, TSTAT_2_1,
 FAN_2_2 added); new python TCs TC_TSTAT_2_2, TC_FAN_2_1, 3_1, 3_2, 3_5 pass.
+
+Air conditioner (ac-1: a thermostat with heating, cooling and AUTO; endpoint 14 once the color
+light is on 13, 13 on its own branch), 17.12.2026, with its TSTAT PICS from
+`loom-dut-bridge-ac.tstat.pics`: TC_TSTAT_2_2 (the cooling and deadband steps) and TC_TSTAT_2_3
+pass, Test_TC_TSTAT_2_1 passes with 25 steps run. The heating thermostat on 11 still passes
+TC_TSTAT_2_2 and Test_TC_TSTAT_2_1 (13 steps); TC_DeviceBasicComposition passes,
+TC_DeviceConformance shows only the Operational Credentials commands 0x0C-0x0E.

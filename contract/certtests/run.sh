@@ -62,6 +62,12 @@ list() {
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$OUT/loom-dut" ./cmd/loom-dut)
 cp "$HERE/$PICS" "$OUT/$PICS"
 { cat "$HERE/$PICS"; echo PICS_SDK_CI_ONLY=1; } >"$OUT/loom-dut-$KIND-ci.pics"
+# A second thermostat with other features (the bridge's air conditioner): <name>.tstat.pics
+# replaces the TSTAT lines; its list lines pass /out/<name>.pics with --PICS.
+for f in "$HERE"/loom-dut-"$KIND"-*.tstat.pics; do
+  [ -e "$f" ] || continue
+  { grep -v '^TSTAT\.' "$HERE/$PICS"; cat "$f"; } >"$OUT/$(basename "$f" .tstat.pics).pics"
+done
 
 STATUS=0
 PYLIST=$(list "$HERE/${PREFIX}python.txt" TC_ "$@") YAMLLIST=$(list "$HERE/${PREFIX}yaml.txt" Test_ "$@")

@@ -1,6 +1,7 @@
 # PICS of cmd/loom-dut -bridge: Root Node (0), Aggregator (1), bridged plug 2, On/Off Light 3,
 # Dimmable Light 4, Temperature 5, Humidity 6, Contact 7, Occupancy 8, Generic Switch 9,
-# Window Covering 10, Thermostat 11, Fan 12, Extended Color Light 13.
+# Window Covering 10, Thermostat 11, Fan 12, Extended Color Light 13; the air conditioner on 14
+# takes its TSTAT lines from loom-dut-bridge-ac.tstat.pics.
 # Endpoint 0 and the light clusters as loom-dut-light.pics; codes from connectedhomeip
 # src/app/tests/suites/certification/ci-pics-values (image commit).
 # Core: an Ethernet commissionee, no BLE, no TCP, not sleepy
