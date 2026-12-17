@@ -189,8 +189,9 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   Driver keeps the latest) and is answered at its start; a jump (TransitionTime 0) is answered
   when `SetColor` returned (an error: FAILURE, the last color it took back, also across modes).
   While the light is off, color commands run only with ExecuteIfOff (Options or the command's
-  mask/override). A `Report` equal to a color sent (within 2 per RGB
-  channel) is its echo and changes nothing.
+  mask/override). A `Report` of the current color, or of a color still on its way to `SetColor`
+  (within 2 per RGB channel), is its echo and changes nothing; once `SetColor` returned, any
+  other color reported is real, an earlier one too.
 - **Window covering**: a command sets the target and OperationalStatus moves at once; it is
   answered when `GoToLift`/`GoToTilt`/`Stop` returned (an error: FAILURE, the target back to the
   last accepted one). The lift stops when a reported position reaches the target; for a stop

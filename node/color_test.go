@@ -667,3 +667,63 @@ func TestColorCoupledToLevel(t *testing.T) {
 		t.Fatalf("level 1: %d mireds", m)
 	}
 }
+
+// A Report while a jump's SetColor is still blocked: the echo of the color on its way changes
+// nothing; another color shows until the next Report, also after SetColor accepts the jump
+// (docs/notes/app-api.md, Commands). The command is answered SUCCESS.
+func TestColorReportWhileSetColorBlocked(t *testing.T) {
+	c := newColorRig(t)
+	c.prelude()
+	c.ok("hue 20", c.cc(cc.CommandMoveToHueAndSaturation, &cc.MoveToHueAndSaturationRequest{Hue: 20, Saturation: 254}))
+	call := c.send(cc.ID, uint32(cc.CommandMoveToHueAndSaturation), &cc.MoveToHueAndSaturationRequest{Hue: 100, Saturation: 254})
+	if len(call.Got) != 0 {
+		t.Fatal("answered before SetColor")
+	}
+	if len(c.work) != 1 {
+		t.Fatalf("%d callbacks queued", len(c.work))
+	}
+	blocked := c.work[0] // SetColor(100) has not returned
+	c.work = nil
+	r, g, b := colorcontrol.HSToRGB(100, 254)
+	h, s, _ := colorcontrol.FromRGB(r, g, b)
+	_ = c.light.Color.ReportHueSat(h, s-1) // the module already shows it, read back through RGB
+	c.run()                                // the Reports' hand-off to the loop
+	if c.u(cc.AttributeCurrentHue) != 100 || c.u(cc.AttributeCurrentSaturation) != 254 {
+		t.Fatalf("echo changed the color to %d/%d", c.u(cc.AttributeCurrentHue), c.u(cc.AttributeCurrentSaturation))
+	}
+	_ = c.light.Color.ReportHueSat(40, 254) // a wall panel set another color meanwhile
+	c.run()
+	if c.u(cc.AttributeCurrentHue) != 40 {
+		t.Fatalf("report not shown: %d", c.u(cc.AttributeCurrentHue))
+	}
+	blocked()
+	c.run()
+	if st := callStatus(t, call); st != im.Success || c.u(cc.AttributeCurrentHue) != 40 {
+		t.Fatalf("%v, hue %d", st, c.u(cc.AttributeCurrentHue))
+	}
+	c.noLeaks(call)
+}
+
+// CoupleColorTempToLevel during a level transition: each step moves the color temperature,
+// the end of the fade lands on the coupled value.
+func TestColorCoupledDuringLevelTransition(t *testing.T) {
+	c := newColorRig(t)
+	c.prelude()
+	c.ok("CT", c.cc(cc.CommandMoveToColorTemperature, &cc.MoveToColorTemperatureRequest{ColorTemperatureMireds: 300}))
+	w := tlv.NewWriter()
+	w.Uint(tlv.Anonymous(), uint64(lc.OptionsCoupleColorTempToLevel))
+	data, _ := w.Bytes()
+	b, _ := im.WriteRequest{WriteRequests: []im.AttributeData{{Path: attr(c.ep, lc.ID, uint32(lc.AttributeOptions)), Data: data}}}.Encode()
+	call := c.ctrl.Request(c.cs, im.OpWriteRequest, b)
+	c.w.Net.Flush()
+	call.Close()
+	c.ok("level 2", c.do(lc.ID, uint32(lc.CommandMoveToLevel), mtl(2, 0, 0, 0)))
+	low := c.u(cc.AttributeColorTemperatureMireds)
+	c.ok("fade to 254", c.do(lc.ID, uint32(lc.CommandMoveToLevel), mtl(254, 40, 0, 0))) // 4 s
+	c.pause(2 * time.Second)
+	mid := c.u(cc.AttributeColorTemperatureMireds)
+	c.pause(3 * time.Second)
+	if end := c.u(cc.AttributeColorTemperatureMireds); low <= mid || mid <= end || end != 153 {
+		t.Fatalf("mireds %d -> %d -> %d", low, mid, end)
+	}
+}

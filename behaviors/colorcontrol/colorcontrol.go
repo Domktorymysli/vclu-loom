@@ -115,6 +115,7 @@ type Server struct {
 	startUp   dm.Nullable[uint16]
 
 	hue, sat, x, y, ct axis
+	switched           bool // the mode changed since the last output
 	timer              *endpoint.Timer
 	tickAt             time.Time       // deadline of timer
 	quiet              map[uint32]bool // attributes changed quietly since their last report
@@ -320,15 +321,20 @@ func (s *Server) persist() {
 	}
 }
 
-// send hands the current color to the output.
+// send hands the current color to the output. sent keeps the colors handed over since the
+// output was last idle: their echo may still come back in a Report.
 func (s *Server) send() {
 	if s.cfg.Output == nil {
 		return
+	}
+	if !s.out.Pending() {
+		s.sent = s.sent[:0]
 	}
 	s.sent = append(s.sent, s.c)
 	if len(s.sent) > recentSent {
 		s.sent = s.sent[1:]
 	}
+	s.switched = false
 	s.out.Send(s.c)
 }
 
@@ -390,6 +396,7 @@ func (s *Server) switchMode(mode cc.ColorModeEnum) {
 	}
 	s.Notify(uint32(cc.AttributeColorMode), false)
 	s.Notify(uint32(cc.AttributeEnhancedColorMode), false)
+	s.switched = true // the output gets the new mode even when the color stays
 }
 
 // executeIfOff is the Options processing of 3.2.8.3.
@@ -478,7 +485,7 @@ func (s *Server) tick() {
 		}
 	}
 	s.setRemaining(tenths(rem), false)
-	if changed {
+	if changed || s.switched {
 		s.send()
 	}
 	if s.TransitionActive() {
@@ -826,14 +833,15 @@ func (s *Server) moveCT(m uint16, d time.Duration) {
 }
 
 // ctBounds are the limits of a CT move or step: a field of 0 is the physical limit,
-// another value is clamped into the physical range (3.2.8.21.3, 3.2.8.21.4).
+// another value is clamped into the physical range (3.2.8.21.3, 3.2.8.21.4); both bounds stay
+// in it (CHIP clamps each on one side only, so a field beyond the range leaves it).
 func (s *Server) ctBounds(minF, maxF uint16) (uint16, uint16) {
 	lo, hi := s.minM, s.maxM
 	if minF != 0 {
-		lo = max(minF, s.minM)
+		lo = min(max(minF, s.minM), s.maxM)
 	}
 	if maxF != 0 {
-		hi = min(maxF, s.maxM)
+		hi = min(max(maxF, s.minM), s.maxM)
 	}
 	return lo, hi
 }
@@ -865,11 +873,11 @@ func (s *Server) MoveColorTemperature(mode cc.MoveModeEnum, rate, minF, maxF uin
 	}
 	lo, hi := s.ctBounds(minF, maxF)
 	s.switchMode(cc.ColorModeColorTemperatureMireds)
-	target := lo
-	if mode == cc.MoveModeUp {
-		target = hi
-	}
 	cur := s.c.Mireds
+	target := min(lo, cur) // a move never goes against its direction
+	if mode == cc.MoveModeUp {
+		target = max(hi, cur)
+	}
 	d := time.Duration(abs(int32(target)-int32(cur))) * time.Second / time.Duration(rate)
 	d = d / time.Millisecond * time.Millisecond
 	s.clearAxes()
@@ -896,10 +904,10 @@ func (s *Server) StepColorTemperature(mode cc.StepModeEnum, size, tt, minF, maxF
 	s.switchMode(cc.ColorModeColorTemperatureMireds)
 	cur := int32(s.c.Mireds)
 	var target int32
-	if mode == cc.StepModeUp {
-		target = min(cur+int32(size), int32(hi))
+	if mode == cc.StepModeUp { // never against the step's direction
+		target = max(min(cur+int32(size), int32(hi)), cur)
 	} else {
-		target = max(cur-int32(size), int32(lo))
+		target = min(max(cur-int32(size), int32(lo)), cur)
 	}
 	s.clearAxes()
 	s.begin(&s.ct, cur, target-cur, ds(tt))
@@ -974,9 +982,15 @@ func (s *Server) report(c Color) {
 	s.setColor(c)
 }
 
-// echo reports whether c is the current color or one recently sent to the output.
+// echo reports whether c is the current color, or a color still on its way to the output
+// (within 2 per RGB channel: the application may read it back converted). Once the output
+// is idle what it reports is the device's state, a change back to an earlier color too. A
+// report in another mode than the current one is compared by RGB, one in the same mode exactly.
 func (s *Server) echo(c Color) bool {
-	return slices.ContainsFunc(append([]Color{s.c}, s.sent...), func(o Color) bool { return same(c, o) })
+	if c == s.c || c.Mode != s.c.Mode && same(c, s.c) {
+		return true
+	}
+	return s.out.Pending() && slices.ContainsFunc(s.sent, func(o Color) bool { return same(c, o) })
 }
 
 func same(a, b Color) bool {
@@ -1011,6 +1025,7 @@ func (s *Server) setColor(c Color) {
 	case cc.ColorModeColorTemperatureMireds:
 		s.set16(&s.c.Mireds, c.Mireds, cc.AttributeColorTemperatureMireds, true)
 	}
+	s.switched = false // the device is in that mode already
 	s.persist()
 }
 

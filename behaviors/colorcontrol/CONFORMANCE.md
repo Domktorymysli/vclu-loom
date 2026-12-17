@@ -32,7 +32,7 @@ mandatory, HS optional; EnhancedHue and ColorLoop are optional and not implement
 | Hue and saturation move independently | 3.2.5.2 (CHIP) | done | TestMoveStopHaltsBothAxes, TestHueMovesWhileSaturationCommandsArrive |
 | MoveToHueAndSaturation, shortest way | 3.2.8.10 | done | TestMoveToHueAndSaturation, TestColorCC4 |
 | MoveToColor, MoveColor (to the xy edge, both 0 stop), StepColor (both 0 INVALID_COMMAND) | 3.2.8.11-3.2.8.13 | done | TestMoveToColor, TestMoveColorRate, TestStepColor, TestColorCC5 |
-| MoveToColorTemperature; MoveColorTemperature and StepColorTemperature with min/max fields (0: physical limit, crossed: CONSTRAINT_ERROR) | 3.2.8.14, 3.2.8.21, 3.2.8.22 | done | TestColorTemperature*, TestColorCC6 |
+| MoveToColorTemperature; MoveColorTemperature and StepColorTemperature with min/max fields (0: physical limit, otherwise clamped into the physical range, crossed: CONSTRAINT_ERROR); a move or step never goes against its direction | 3.2.8.14, 3.2.8.21, 3.2.8.22 | done | TestColorTemperature*, TestCTFieldsOutsidePhysicalRange, TestColorCC6 |
 | StopMoveStep stops every movement | 3.2.8.20 | done | TestStopMoveStepFreezesTransition, TestColorCC81 |
 | TransitionTime at most 0xFFFE | 3.2.8.4.3 and the other commands | done | TestColorTemperatureCommandBoundaries, TestLegacyHueCommandsRejectHueAboveMax |
 | RemainingTime: set by a command, reported at 0, from 0 past 10, or a command change over 10; saturates at 0xFFFE (0xFFFF for an endless hue move, CHIP) | 3.2.7.4 | done | TestRemainingTimeCommandReportsOnlyOnLargeDelta, TestFreshCommandSetsRemainingTime, TestStopResetsRemainingTime, TestSlowRateMoveSaturatesRemainingTime, node TestColorReportsQuietly |
@@ -72,6 +72,8 @@ on a bridged light).
 | Stop, or a command replacing a movement | values frozen quietly | the quietly changed values are reported | quieter reporting reports the end of a movement; matter.js does the same |
 | First start without storage | first feature of HS, XY, CT, seeded from the configured color only if it is of that mode | `Config.Initial` when its mode is supported | the application knows the light's last color |
 | Bridged Env | (no bridge concept) | no output at creation, StartUpColorTemperatureMireds not applied | as the other bridged servers |
+| CT move/step fields outside the physical range | each field clamped on one side only: Step Down from 300 with a minimum of 600 ends at 600, Move Up with a maximum of 100 at 100 | both bounds clamped into the physical range, and the target never against the direction (the color stays) | ColorTemperatureMireds must stay in the physical range (3.2.7.9); a Down step that raises the temperature contradicts 3.2.8.22 |
+| Output on a mode switch | the delegate converts; nothing is written when the value stays | the color in the new mode reaches `Output` | the device has to know the mode changed |
 | A scene in a mode the light lacks | CHIP_ERROR_INVALID_ARGUMENT (FAILURE) | FAILURE | as CHIP; matter.js ignores the scene |
 | AddScene with a bad pair | CHIP_ERROR_INVALID_ARGUMENT (FAILURE) | CONSTRAINT_ERROR out of range, INVALID_COMMAND wrong type or missing mode attributes, UNSUPPORTED_ATTRIBUTE unknown ID | the convention of behaviors/onoff and levelcontrol (endpoint.SceneU8) |
 
@@ -83,8 +85,18 @@ here: hue moving while saturation commands arrive faster than a tick (found a bu
 postponed the tick), an XY axis without rate or step holds, cropped targets taking the whole
 transition time, Stops of other axes leaving a movement alone, a Stop while idle reporting
 nothing, values of a replaced movement reported, a scene recall stopping a hue move, the
-conversions round trip. Not applicable: the stop hooks and hardware feedback (matter.js API),
+conversions round trip. One deliberate difference: a CT step Up from above the command maximum
+stays where it is (matter.js moves it down to the maximum; here a step never goes against its
+direction). Not applicable: the stop hooks and hardware feedback (matter.js API),
 EnhancedHue and ColorLoop, primaries. rs-matter has no Color Control cluster.
+
+## Echo of the output
+
+A `Report` is an echo, and changes nothing, when it is the current color (exactly, or within 2
+per RGB channel when it comes in another mode) or a color handed to `Output` that has not
+returned yet (within 2 per RGB channel). Once the output is idle, any other color is real, an
+earlier color too (TestReportBackToEarlierColor, TestReportSmallChange, node
+TestColorReportWhileSetColorBlocked).
 
 ## Reporting
 

@@ -254,8 +254,9 @@ func TestXYAxisWithoutRateHolds(t *testing.T) {
 	}
 }
 
-// matter.js "cropped targets": a step beyond a limit takes the whole transition time to it,
-// and a CT step Up from above the command maximum moves down to it.
+// matter.js "cropped targets": a step beyond a limit takes the whole transition time to it.
+// A CT step Up from above the command maximum stays (matter.js moves it down to the maximum;
+// here a step never goes against its direction).
 func TestCroppedTargets(t *testing.T) {
 	f := newFixture(t, allCfg(), nil)
 	_ = f.s.StepSaturation(cc.StepModeUp, 250, 100, none, none) // 20 -> 254 over 10 s
@@ -267,8 +268,105 @@ func TestCroppedTargets(t *testing.T) {
 	_ = g.s.MoveToColorTemperature(400, 0, none, none)
 	_ = g.s.StepColorTemperature(cc.StepModeUp, 10, 10, 0, 300, none, none)
 	g.complete()
-	if m := g.s.Color().Mireds; m != 300 {
+	if m := g.s.Color().Mireds; m != 400 {
 		t.Fatal(m)
+	}
+}
+
+// CT move and step fields outside the physical range (153..500): both bounds are clamped into
+// it, and a move or step never goes against its direction (CHIP lets Step Down from 300 with
+// a minimum of 600 end at 600, Move Up with a maximum of 100 at 100).
+func TestCTFieldsOutsidePhysicalRange(t *testing.T) {
+	f := newFixture(t, allCfg(), nil)
+	for _, c := range []struct {
+		name string
+		do   func() error
+		want uint16
+	}{
+		{"step down, min 600", func() error { return f.s.StepColorTemperature(cc.StepModeDown, 10, 0, 600, 0, none, none) }, 300},
+		{"move up, max 100", func() error { return f.s.MoveColorTemperature(cc.MoveModeUp, 50, 0, 100, none, none) }, 300},
+		{"step up, max 100", func() error { return f.s.StepColorTemperature(cc.StepModeUp, 10, 0, 0, 100, none, none) }, 300},
+		{"move down, min 600", func() error { return f.s.MoveColorTemperature(cc.MoveModeDown, 50, 600, 0, none, none) }, 300},
+		{"step up, max 600", func() error { return f.s.StepColorTemperature(cc.StepModeUp, 400, 0, 0, 600, none, none) }, 500},
+		{"move down, min 100", func() error { return f.s.MoveColorTemperature(cc.MoveModeDown, 1000, 100, 0, none, none) }, 153},
+	} {
+		_ = f.s.MoveToColorTemperature(300, 0, none, none)
+		if err := c.do(); err != nil {
+			t.Fatal(c.name, err)
+		}
+		f.complete()
+		if m := f.s.Color().Mireds; m != c.want {
+			t.Errorf("%s: %d mireds, want %d", c.name, m, c.want)
+		}
+	}
+}
+
+// A report of an earlier color is a real change once the output took the newer one (a wall
+// button back to the first color); only colors still on their way are echoes.
+func TestReportBackToEarlierColor(t *testing.T) {
+	f := newFixture(t, allCfg(), nil)
+	_ = f.s.MoveToHueAndSaturation(0, 254, 0, none, none)
+	_ = f.s.MoveToHueAndSaturation(170, 254, 0, none, none)
+	if err := f.s.ReportHueSat(0, 254); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.s.Color(); c.Hue != 0 {
+		t.Fatalf("report back to hue 0 ignored: %+v", c)
+	}
+}
+
+// A small real change in the same mode is not taken for an echo (RGB tolerance only for colors
+// still on their way, or a report in another mode).
+func TestReportSmallChange(t *testing.T) {
+	f := newFixture(t, allCfg(), nil)
+	_ = f.s.MoveToColorTemperature(405, 0, none, none)
+	_ = f.s.ReportColorTemperature(410)
+	if m := f.s.Color().Mireds; m != 410 {
+		t.Fatalf("410 ignored: %d", m)
+	}
+	_ = f.s.MoveToHueAndSaturation(100, 200, 0, none, none)
+	_ = f.s.ReportHueSat(101, 200)
+	if h := f.s.Color().Hue; h != 101 {
+		t.Fatalf("hue 101 ignored: %d", h)
+	}
+	if err := f.s.ReportXY(HSToXY(101, 200)); err != nil || f.s.Mode() != hsMode { // the same color in XY: echo
+		t.Fatalf("cross-mode echo switched the mode: %+v", f.s.Color())
+	}
+}
+
+// A command switching the mode hands the color in the new mode to the output even when the
+// color itself does not change at the start of the transition.
+func TestModeSwitchReachesOutput(t *testing.T) {
+	f := newFixture(t, allCfg(), nil)
+	f.out = nil
+	_ = f.s.MoveToColorTemperature(400, 100, none, none)
+	if len(f.out) != 1 || f.out[0].Mode != ctMode {
+		t.Fatalf("outputs %+v", f.out)
+	}
+}
+
+// A failing output at the start of a transition into another mode puts back the last color
+// and mode the output took, and the transition stops.
+func TestRevertAcrossModesDuringTransition(t *testing.T) {
+	var err error
+	cfg := allCfg()
+	cfg.Output = func(Color) error { return err }
+	f := newFixture(t, cfg, nil)
+	_ = f.s.MoveToColor(30000, 20000, 0, none, none)
+	err = errors.New("CLU offline")
+	_ = f.s.MoveToColorTemperature(400, 100, none, none)
+	f.advance(1000)
+	if f.s.TransitionActive() || f.s.Color() != (Color{Mode: xyMode, X: 30000, Y: 20000}) {
+		t.Fatalf("%+v", f.s.Color())
+	}
+	err = nil
+	_ = f.s.MoveToColorTemperature(400, 100, none, none)
+	f.advance(3000)
+	mid := f.s.Color()
+	err = errors.New("CLU offline")
+	f.advance(100)
+	if f.s.TransitionActive() || f.s.Mode() != ctMode || f.s.Color().Mireds > mid.Mireds || f.s.Color().Mireds == 0 {
+		t.Fatalf("mid-transition failure: %+v (was %+v)", f.s.Color(), mid)
 	}
 }
 
