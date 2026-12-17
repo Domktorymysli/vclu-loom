@@ -56,7 +56,7 @@ func FuzzBridgeDevices(f *testing.F) {
 		temp, _ := NewTemperatureSensor(env, SensorConfig{})
 		hum, _ := NewHumiditySensor(env, SensorConfig{})
 		sw, _ := NewGenericSwitch(env, SensorConfig{})
-		cover, err := NewWindowCovering(env, WindowCoveringConfig{Tilt: true})
+		cover, err := NewWindowCovering(env, coverConfig(true))
 		if err != nil {
 			t.Fatal(err)
 		}

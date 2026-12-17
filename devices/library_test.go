@@ -56,7 +56,7 @@ func TestDeviceLibrary(t *testing.T) {
 	temp, _ := NewTemperatureSensor(env(), SensorConfig{})
 	hum, _ := NewHumiditySensor(env(), SensorConfig{})
 	sw, _ := NewGenericSwitch(env(), SensorConfig{})
-	cover, _ := NewWindowCovering(env(), WindowCoveringConfig{})
+	cover, _ := NewWindowCovering(env(), coverConfig(false))
 	for file, e := range map[string]*endpoint.Endpoint{
 		"OnOffLight.xml":        NewOnOffLight(env(), OnOffConfig{}).Endpoint,
 		"DimmableLight.xml":     NewDimmableLight(env(), LightConfig{}).Endpoint,

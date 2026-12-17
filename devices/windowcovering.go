@@ -1,6 +1,8 @@
 package devices
 
 import (
+	"errors"
+
 	"github.com/Domktorymysli/vclu-loom/behaviors/groups"
 	"github.com/Domktorymysli/vclu-loom/behaviors/identify"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
@@ -32,7 +34,7 @@ type WindowCoveringConfig struct {
 
 // WindowCovering is a Window Covering (0x0202, WindowCovering.xml): Identify, Groups and
 // Window Covering with Lift and PositionAwareLift (and Tilt). Report what the motor does
-// with Covering.ReportLift, ReportTilt and ReportMotion.
+// with Covering.ReportLift, ReportTilt, ReportLiftMotion and ReportTiltMotion.
 type WindowCovering struct {
 	*endpoint.Endpoint
 	Identify *identify.Server
@@ -40,7 +42,8 @@ type WindowCovering struct {
 	Covering *windowcovering.Server
 }
 
-// NewWindowCovering builds a Window Covering; an invalid Type is an error.
+// NewWindowCovering builds a Window Covering; an invalid Type or a missing GoToLift,
+// Stop or (with Tilt) GoToTilt is an error.
 func NewWindowCovering(env *endpoint.Env, cfg WindowCoveringConfig) (*WindowCovering, error) {
 	f := wc.FeatureLift | wc.FeaturePositionAwareLift
 	typ, product := wc.TypeRollerShade, wc.EndProductTypeRollerShade
@@ -53,6 +56,10 @@ func NewWindowCovering(env *endpoint.Env, cfg WindowCoveringConfig) (*WindowCove
 	}
 	if v, ok := cfg.EndProductType.Get(); ok {
 		product = v
+	}
+	// Without a callback a command's target would show the covering moving forever.
+	if cfg.GoToLift == nil || cfg.Stop == nil || cfg.Tilt && cfg.GoToTilt == nil {
+		return nil, errors.New("devices: a window covering needs GoToLift, Stop and, with Tilt, GoToTilt")
 	}
 	d := &WindowCovering{}
 	d.Identify = identify.New(env, identify.Config{Type: idc.IdentifyTypeActuator, Output: cfg.Identify})
