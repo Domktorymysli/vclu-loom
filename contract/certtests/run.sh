@@ -29,6 +29,10 @@ case $KIND in
   bridge) FLAGS="-bridge -app-pipe /tmp/loom_app_pipe" PREFIX=bridge- DEFPORT=5544 DEFDISC=1544 SUFFIX=-bridge ;;
   *) echo "run.sh: CERT_DUT is light or bridge" >&2; exit 2 ;;
 esac
+# The DUT advertises on eth0 only: with host networking it otherwise also answers on the veth
+# links of other containers in the Docker VM, and a controller that picked one loses the session
+# when that container restarts ("No such device"). CERT_MDNS_IFACE changes it.
+FLAGS="$FLAGS -mdns-iface ${CERT_MDNS_IFACE:-eth0}"
 OUT=${CERT_OUT:-$ROOT/out/certtests$SUFFIX}
 DISCRIMINATOR=${CERT_DISCRIMINATOR:-$DEFDISC}
 PORT=${CERT_DUT_PORT:-$DEFPORT}
