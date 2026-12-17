@@ -133,3 +133,8 @@ Light sensor (lux-1, endpoint 15; 17.12.2026):
 Test_TC_ILL_2_1 (5 steps, LightSensorType read) and Test_TC_ILL_2_2 (the range; the readings after
 covering the sensor need an operator) pass; TC_DeviceBasicComposition passes, TC_DeviceConformance
 has only the known Operational Credentials 0x0C-0x0E.
+
+Rerun on 17.12.2026 with the color light (13), the air conditioner (14) and the light sensor (15),
+the DUT advertising on eth0 only (`-mdns-iface`): python 22 pass / 2 fail / 1 not applicable (the
+same two: TC_DeviceConformance with only Operational Credentials 0x0C-0x0E, TC_OO_2_7 KeySetWrite),
+YAML 42/42.
