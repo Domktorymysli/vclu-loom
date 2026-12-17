@@ -530,9 +530,9 @@ func (bd *Bridged) Endpoint() *endpoint.Endpoint { return bd.ep }
 // SetReachable reports reachability from the application; safe from any goroutine (also the loop).
 func (bd *Bridged) SetReachable(reachable bool) error { return bd.Info.Report(reachable) }
 
-// gated refuses the commands of a device the bridge cannot reach: FAILURE at once,
-// nothing reaches the application (as connectedhomeip bridge-app's
-// emberAfExternalAttributeWriteCallback; see CONFORMANCE.md). Reads and writes pass.
+// gated refuses the commands and attribute writes of a device the bridge cannot reach:
+// FAILURE at once, nothing reaches the application (as connectedhomeip bridge-app's
+// emberAfExternalAttributeWriteCallback; see CONFORMANCE.md). Reads pass.
 type gated struct {
 	im.Cluster
 	reachable func() bool
@@ -543,6 +543,13 @@ func (g gated) Invoke(ctx *im.Context, cmd uint32, r *tlv.Reader) (im.Response, 
 		return im.Response{}, im.Failure
 	}
 	return g.Cluster.Invoke(ctx, cmd, r)
+}
+
+func (g gated) Write(ctx *im.Context, attr uint32, op im.ListOp, r *tlv.Reader) error {
+	if !g.reachable() {
+		return im.Failure
+	}
+	return g.Cluster.Write(ctx, attr, op, r)
 }
 
 // MarksDirty and RemoveFabric pass the optional interfaces of the server through.
