@@ -90,3 +90,18 @@ func TestRemoveFromChangeHookLeavesNoState(t *testing.T) {
 		}
 	}
 }
+
+// CASESessions never waits for the loop: from the application's own loop code (outside the
+// node's Post wrapper) and after Close with the loop gone it answers instead of hanging.
+func TestCASESessionsNeverBlocks(t *testing.T) {
+	n, loop := loopNode(t, storage.NewMemory(), nil)
+	got := make(chan int, 1)
+	loop <- func() { got <- n.CASESessions() } // the application's select, not node code
+	if c := <-got; c != 0 {
+		t.Fatalf("CASESessions = %d", c)
+	}
+	_ = n.Do(func() error { n.Close(); return nil })
+	if c := n.CASESessions(); c != 0 {
+		t.Fatalf("after Close: %d", c)
+	}
+}
