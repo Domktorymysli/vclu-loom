@@ -254,6 +254,7 @@ type Outlet[T any] struct {
 	revert func(T)
 	// loop only
 	seq       uint64
+	doneSeq   uint64 // seq of the last value whose function returned
 	confirmed T
 	known     bool
 
@@ -282,6 +283,9 @@ func (o *Outlet[T]) Confirm(v T) {
 		o.confirmed, o.known = v, true
 	}
 }
+
+// Pending reports a value sent whose function has not returned yet; on the loop.
+func (o *Outlet[T]) Pending() bool { return o != nil && o.doneSeq < o.seq }
 
 // Send queues v; on the loop. Nothing is sent after Close.
 func (o *Outlet[T]) Send(v T) {
@@ -323,6 +327,7 @@ func (o *Outlet[T]) run(c *outCall[T]) {
 }
 
 func (o *Outlet[T]) done(v T, seq uint64, waiters []*command, err error) {
+	o.doneSeq = max(o.doneSeq, seq)
 	if !o.env.Closed() {
 		if err == nil {
 			o.Confirm(v)
