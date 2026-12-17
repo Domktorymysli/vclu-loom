@@ -21,9 +21,12 @@ const (
 	SubscriptionsPerFabric  = 3
 	DefaultMaxSubscriptions = 48
 	// Report transactions in flight per session and in all: subscribers that never answer cannot
-	// hold the exchange pool; the rest of it stays for exchanges peers open.
-	MaxReportsPerSession = 8
-	MaxReportsInFlight   = 16
+	// hold the exchange pool; the rest of it stays for exchanges peers open. A session always
+	// gets SharedReportsPerSession; above that only while half of MaxReportsInFlight is free, so
+	// silent sessions cannot take every slot from the other subscribers.
+	SharedReportsPerSession = 2
+	MaxReportsPerSession    = 8
+	MaxReportsInFlight      = 16
 	// reportRetry is the wait before a report that found no free exchange tries again.
 	reportRetry = time.Second
 )
@@ -406,13 +409,15 @@ func (sub *subscription) schedule() {
 	sub.timer = sub.s.cfg.Clock.AfterFunc(d, func() { sub.s.cfg.Post(sub.fire) })
 }
 
-// reportDue starts at once the reports that are due after a request changed attributes,
-// so they leave before the answer to the peer's next request (CHIP runs its reporting
-// engine right after a write or command; TC_FAN_3_1 counts reports after such a read).
+// reportDue starts the reports that are due (min interval passed) at the end of a request,
+// so they leave before the peer's next request is handled; TC_FAN_3_1 counts reports right
+// after a read. CHIP schedules its reporting engine (ScheduleRun through ScheduleWork) for
+// the next turn of its event loop. A waiting subscription is left to reportEnded: startReport
+// would find the same slots taken.
 func (s *Server) reportDue() {
 	now := s.cfg.Clock.Now()
 	for _, sub := range slices.Clone(s.subs) {
-		if sub.active && !sub.gone && sub.report == nil && !sub.waiting && sub.pending() && !now.Before(sub.last.Add(sub.min)) {
+		if sub.active && !sub.gone && sub.report == nil && sub.pending() && !now.Before(sub.last.Add(sub.min)) {
 			sub.startReport()
 		}
 	}
@@ -444,7 +449,9 @@ func (sub *subscription) startReport() {
 		sub.timer.Stop()
 		sub.timer = nil
 	}
-	if s.inflight[sub.sess] >= MaxReportsPerSession || s.inflightN >= MaxReportsInFlight {
+	n := s.inflight[sub.sess]
+	if n >= MaxReportsPerSession || s.inflightN >= MaxReportsInFlight ||
+		n >= SharedReportsPerSession && s.inflightN >= MaxReportsInFlight/2 {
 		sub.waiting = true // reportEnded wakes it
 		return
 	}

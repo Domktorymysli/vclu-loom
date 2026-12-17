@@ -112,8 +112,10 @@ first ("3 != 2 Number of FanMode reports doesn't match the number of PercentSett
 subscribes to each attribute separately (5 subscriptions on one session) and counts the reports
 right after reading FanMode, but our reports went out from a timer after the write's answer, at
 most 2 per session in flight, so the last PercentSetting report came after the count. Reports due
-after a request now start before the next request is handled, up to 8 per session (node
-TestFanReportsBeforeNextAnswer); TC_FAN_3_1 then passed 4 runs of 4.
+after a request now start at the end of that request, before the next one is handled (CHIP
+schedules its engine for the next turn of its event loop instead), and a session may have up to 8
+in flight while half of the 16 slots are free, 2 always (node TestFanReportsBeforeNextAnswer, im
+TestReportDue*, TestReportSlotsShared); TC_FAN_3_1 then passed 4 runs of 4.
 
 Rerun on 17.12.2026 with the Window Covering (10), Thermostat (11) and Fan (12), after the report
 change above: python 18 pass / 2 fail / 1 not applicable (the same two: TC_DeviceConformance with
