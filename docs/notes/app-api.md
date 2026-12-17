@@ -134,6 +134,13 @@ th, _ := devices.NewThermostat(env, devices.ThermostatConfig{    // heating; 0.0
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.THE0001", Name: "Living room"}, th.Endpoint)
 _ = th.Thermostat.ReportLocalTemperature(2134)   // also ReportHeatingSetpoint, ReportSystemMode, ReportHeating
 
+env, _ = br.Env("CLU212345678.AOU0001")
+fan := devices.NewFan(env, devices.FanConfig{     // Off/Low/Medium/High; SpeedMax, Step, Auto optional
+	SetFan: func(s fancontrol.Setting) error { return clu.Analog("CLU212345678.AOU0001", s.Percent) }, // 0-100, null in Auto
+})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.AOU0001", Name: "Bathroom fan"}, fan.Endpoint)
+_ = fan.FanControl.Report(40)                    // the setting seen at the device; ReportCurrent(p) while it ramps
+
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")
 _ = br.SetReachable("CLU212345678.ANA0001", false) // the CLU does not answer
@@ -150,6 +157,10 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
 - **Names** (decided 15.12.2026): `Device.Name` is NodeLabel; a label a controller wrote stays
   until the application renames the device (a new `Device.Name` or `Rename`); `Config.OnRename`
   hears about controller writes.
+- **Fan**: FanMode, PercentSetting and SpeedSetting reach `SetFan` together as one `Setting`;
+  when it returns nil, PercentCurrent and SpeedCurrent take that setting. Attribute writes are
+  answered at once (the IM holds only invoke responses); a failed `SetFan` reverts the setting,
+  and Step waits for it like the other commands.
 - **Outputs at creation**: a native light drives its outputs with the stored value (after
   StartUpOnOff/StartUpCurrentLevel) when built, as a lamp at power-up. A device built on
   `br.Env` is bridged (`endpoint.Env.Bridged`): nothing reaches its callbacks until a command,

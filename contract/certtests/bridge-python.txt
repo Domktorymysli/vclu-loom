@@ -28,3 +28,9 @@ TC_OO_2_7 --endpoint 2
 # Thermostat (heating only): setpoint and limit writes, SetpointRaiseLower. Not TC_TSTAT_2_3
 # (AUTO) nor TC_TSTAT_4_x (presets, schedules).
 TC_TSTAT_2_2 --endpoint 11
+# Fan (endpoint 12 once the covering and the thermostat are in). Not TC_FAN_2_3/2_4/3_3/3_4
+# (Rocking, Wind), TC_FAN_4_1 (On/Off on the fan endpoint) nor Test_TC_FAN_2_5/3_6 (AirflowDirection).
+TC_FAN_2_1 --endpoint 12
+TC_FAN_3_1 --endpoint 12
+TC_FAN_3_2 --endpoint 12
+TC_FAN_3_5 --endpoint 12

@@ -25,3 +25,4 @@ Test_TC_WNCV_4_2 --endpoint 10
 Test_TC_WNCV_4_3 --endpoint 10
 Test_TC_WNCV_4_4 --endpoint 10
 Test_TC_TSTAT_2_1 --endpoint 11
+Test_TC_FAN_2_2 --endpoint 12

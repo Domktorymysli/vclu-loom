@@ -1,6 +1,6 @@
 # PICS of cmd/loom-dut -bridge: Root Node (0), Aggregator (1), bridged plug 2, On/Off Light 3,
 # Dimmable Light 4, Temperature 5, Humidity 6, Contact 7, Occupancy 8, Generic Switch 9,
-# Window Covering 10, Thermostat 11.
+# Window Covering 10, Thermostat 11, Fan 12.
 # Endpoint 0 and the light clusters as loom-dut-light.pics; codes from connectedhomeip
 # src/app/tests/suites/certification/ci-pics-values (image commit).
 # Core: an Ethernet commissionee, no BLE, no TCP, not sleepy
@@ -466,3 +466,25 @@ TSTAT.S.A0051=0
 TSTAT.S.A0052=0
 TSTAT.S.C00.Rsp=1
 TSTAT.S.M.MinSetpointDeadBandWritable=0
+
+# Fan Control (endpoint 12): MultiSpeed (SpeedMax 10), Auto, Step; no Rocking, Wind, AirflowDirection
+FAN.S=1
+FAN.S.F00=1
+FAN.S.F01=1
+FAN.S.F02=0
+FAN.S.F03=0
+FAN.S.F04=1
+FAN.S.F05=0
+FAN.S.A0000=1
+FAN.S.A0001=1
+FAN.S.A0002=1
+FAN.S.A0003=1
+FAN.S.A0004=1
+FAN.S.A0005=1
+FAN.S.A0006=1
+FAN.S.A0007=0
+FAN.S.A0008=0
+FAN.S.A0009=0
+FAN.S.A000A=0
+FAN.S.A000B=0
+FAN.S.C00.Rsp=1

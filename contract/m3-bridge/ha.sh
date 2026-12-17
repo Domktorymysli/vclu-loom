@@ -50,8 +50,8 @@ B=$(python3 -c "import json; print(json.load(open('$OUT/ms-commission.log'))['re
 check "matter-server commissions the bridge (fabric B)" test -n "$B"
 B=${B:-1}
 ws attrs "$B" > "$OUT/ms-attrs.log" 2>&1
-check "matter-server: Aggregator PartsList 2..11" bash -c "[ \"\$(python3 -c \"import json; print(json.load(open('$OUT/ms-attrs.log'))['result']['1/29/3'])\")\" = '[2, 3, 4, 5, 6, 7, 8, 9, 10, 11]' ]"
-check "matter-server: NodeLabels of the bridged devices" bash -c "python3 -c \"import json; a=json.load(open('$OUT/ms-attrs.log'))['result']; assert [a[f'{e}/57/5'] for e in range(2,12)]==['Plug','Light','Dimmer','Temperature','Humidity','Window','Motion','Button','Shutter','Thermostat']\""
+check "matter-server: Aggregator PartsList 2..12" bash -c "[ \"\$(python3 -c \"import json; print(json.load(open('$OUT/ms-attrs.log'))['result']['1/29/3'])\")\" = '[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]' ]"
+check "matter-server: NodeLabels of the bridged devices" bash -c "python3 -c \"import json; a=json.load(open('$OUT/ms-attrs.log'))['result']; assert [a[f'{e}/57/5'] for e in range(2,13)]==['Plug','Light','Dimmer','Temperature','Humidity','Window','Motion','Button','Shutter','Thermostat','Fan']\""
 check "matter-server: temperature 2150, Bridged Node on the plug" bash -c "python3 -c \"import json; a=json.load(open('$OUT/ms-attrs.log'))['result']; assert a['5/1026/0']==2150 and any(d['0']==19 for d in a['2/29/0'])\""
 ws command "$B" 2 6 Toggle > "$OUT/ms-toggle.log" 2>&1
 ct onoff onoff read on-off $NODE 2
@@ -60,9 +60,9 @@ ws listen 15 > "$OUT/ms-listen.log" 2>&1 &
 sleep 3
 docker exec "$CT" pkill -USR2 -f /out/loom-dut
 wait
-check "matter-server: PartsList with endpoint 12 after a runtime add" grep -qE '"1/29/3", \[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12\]' "$OUT/ms-listen.log"
+check "matter-server: PartsList with endpoint 13 after a runtime add" grep -qE '"1/29/3", \[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13\]' "$OUT/ms-listen.log"
 ws attrs "$B" > "$OUT/ms-attrs-2.log" 2>&1
-check "matter-server: the new device's NodeLabel" bash -c "python3 -c \"import json; a=json.load(open('$OUT/ms-attrs-2.log'))['result']; assert a.get('12/57/5')=='Extra plug'\""
+check "matter-server: the new device's NodeLabel" bash -c "python3 -c \"import json; a=json.load(open('$OUT/ms-attrs-2.log'))['result']; assert a.get('13/57/5')=='Extra plug'\""
 
 echo "== matter-server events after the add"; head -c 3000 "$OUT/ms-listen.log"; echo
 printf '%s' "$report"

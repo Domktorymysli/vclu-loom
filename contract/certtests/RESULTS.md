@@ -106,3 +106,7 @@ Test_TC_BRBINFO_2_2 (manual steps only).
 Rerun on 15.12.2026 after the rebase on the deferred command responses (bridged commands answered
 after their callbacks, FAILURE when unreachable): the same, python 13 pass / 2 fail (the same two) /
 1 not applicable, YAML 9/9.
+
+Fan (endpoint 12, 17.12.2026): TC_FAN_2_1, 3_1, 3_2, 3_5 and Test_TC_FAN_2_2 are in the lists, not
+run yet (no Docker when they were added); their checks run in Go in `behaviors/fancontrol` and
+`node/fan_test.go`.
