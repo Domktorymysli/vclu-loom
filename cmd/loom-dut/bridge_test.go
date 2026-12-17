@@ -144,7 +144,7 @@ func TestBridgeAirConditioner(t *testing.T) {
 	if !slices.Contains(d.br.Devices(), "ac-1") || f != uint32(tc.FeatureHeating|tc.FeatureCooling|tc.FeatureAutoMode) {
 		t.Fatalf("ac-1: devices %v, features %#x", d.br.Devices(), f)
 	}
-	if d.ac.ID != d.fan.ID+1 {
-		t.Errorf("ac-1 on endpoint %d, the fan on %d", d.ac.ID, d.fan.ID)
+	if d.ac.ID != d.color.ID+1 {
+		t.Errorf("ac-1 on endpoint %d, the color light on %d", d.ac.ID, d.color.ID)
 	}
 }
