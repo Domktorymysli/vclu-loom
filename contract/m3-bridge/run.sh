@@ -10,7 +10,7 @@
 # Unit + Bridged Node); NodeLabel, UniqueID, Reachable; toggle of the plug read back;
 # temperature and humidity readings; ReachableChanged after the DUT reports a sensor
 # unreachable; FAILURE for a toggle of the plug while it is unreachable; a subscriber to the Aggregator's PartsList and to every NodeLabel sees
-# "extra" come (endpoint 11, SIGUSR2), be renamed (app pipe) and go (SIGUSR2); after a
+# "extra" come (endpoint 12, SIGUSR2), be renamed (app pipe) and go (SIGUSR2); after a
 # restart the devices are on the same endpoints. Logs: out/m3-bridge/.
 # Environment: M3_IMAGE (default: the image contract/cert pins).
 set -euo pipefail
@@ -77,7 +77,7 @@ docker run --rm --name "$NAME" --platform linux/arm64 --network host \
   echo \"remove extra (SIGUSR2) at \$(date +%T.%N)\" >> /out/steps.log
   kill -USR2 \$dut
   wait \$sub || true
-  ct extra onoff read on-off $NODE 11
+  ct extra onoff read on-off $NODE 12
   kill \$dut; wait \$dut 2>/dev/null || true
   dut 2
   sleep 3
@@ -107,8 +107,8 @@ ok=0
 check() { if eval "$2"; then ok=$((ok+1)); echo "ok   $1"; else echo "FAIL $1"; fi; }
 parts() { clean "$1" | grep -oE "\[TOO\]     \[[0-9]+\]: [0-9]+" | awk '{print $3}' | tr '\n' ' ' | sed 's/ $//'; }
 check "commissioned with the QR code" 'grep -q "Device commissioning completed with success" "$OUT/pairing.log"'
-check "root PartsList 1..10" '[ "$(parts parts0)" = "1 2 3 4 5 6 7 8 9 10" ]'
-check "Aggregator PartsList 2..10" '[ "$(parts parts1)" = "2 3 4 5 6 7 8 9 10" ]'
+check "root PartsList 1..11" '[ "$(parts parts0)" = "1 2 3 4 5 6 7 8 9 10 11" ]'
+check "Aggregator PartsList 2..11" '[ "$(parts parts1)" = "2 3 4 5 6 7 8 9 10 11" ]'
 check "plug: On/Off Plug-in Unit + Bridged Node" 'clean devtypes | grep "DeviceType: 266" >/dev/null && clean devtypes | grep "DeviceType: 19" >/dev/null'
 check "NodeLabel Plug" 'clean label | grep "NodeLabel: Plug" >/dev/null'
 check "UniqueID of 32 characters" 'clean uniqueid | grep -E "UniqueID: [0-9a-f]{32}$" >/dev/null'
@@ -123,10 +123,10 @@ check "toggle of an unreachable plug: FAILURE" 'clean toggle-unreachable | grep 
 check "subscriptions established" '[ "$(clean subscribe | grep -c "Subscription established")" -ge 2 ]'
 seq=$(clean subscribe | grep -oE "PartsList: [0-9]+ entries" | awk '{print $2}' | tr '\n' ' ')
 echo "== Aggregator PartsList sizes reported: $seq"
-check "PartsList 9, 10 (extra added), 9 (removed)" '[[ "$seq" == *"9 10 9"* ]]'
+check "PartsList 10, 11 (extra added), 10 (removed)" '[[ "$seq" == *"10 11 10"* ]]'
 check "NodeLabel of extra, then renamed" 'clean subscribe | grep "NodeLabel: Extra plug" >/dev/null && clean subscribe | grep "NodeLabel: Garage socket" >/dev/null'
-check "endpoint 11 gone after Remove" 'clean extra | grep -iE "UNSUPPORTED_ENDPOINT|0x7f" >/dev/null'
-check "after restart: Aggregator PartsList 2..10" '[ "$(parts parts1-2)" = "2 3 4 5 6 7 8 9 10" ]'
+check "endpoint 12 gone after Remove" 'clean extra | grep -iE "UNSUPPORTED_ENDPOINT|0x7f" >/dev/null'
+check "after restart: Aggregator PartsList 2..11" '[ "$(parts parts1-2)" = "2 3 4 5 6 7 8 9 10 11" ]'
 check "after restart: button on endpoint 9" 'clean label-2 | grep "NodeLabel: Button" >/dev/null'
 total=20
 if [ "$ok" = "$total" ]; then

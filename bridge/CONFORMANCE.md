@@ -30,7 +30,8 @@ MaxPayload, more than MaxReadPaths paths PATHS_EXHAUSTED (TestBridgeWildcardRead
 reading reaches a subscriber (TestBridgeSensorReport). Commands to bridged devices go through the
 deferred path (`node/bridge_defer_test.go`): a plug answers after its callback (TestBridgeDeferredAnswer),
 a failing callback answers FAILURE and reverts OnOff (TestBridgeDeferredFailureReverts), a device with
-Reachable false gets FAILURE at once and its callback is not called (TestBridgeUnreachableFails).
+Reachable false gets FAILURE at once for commands and writes and its callback is not called
+(TestBridgeUnreachableFails, TestThermostatUnreachable).
 Interop with chip-tool: `contract/m3-bridge`.
 
 ## Deliberate choices
@@ -45,7 +46,7 @@ Interop with chip-tool: `contract/m3-bridge`.
 | UniqueID attribute | 9.13.5.3: SHALL change with a factory reset | HMAC-SHA-256 of the application's key under a random salt stored with the bridge, 32 hex characters | the key (a CLU serial and object) stays private and the value goes with the store |
 | Limit | CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT, 16 in bridge-app | `Config.MaxDevices`, default 256 | no static table; bounds memory and PartsList |
 | Aggregator | | endpoint 1 unless `Config.Aggregator`; stored at the first start; native endpoints of the application go below it | |
-| Commands to an unreachable device | 9.13.5.2: Reachable only tells a client that communication might fail; nothing about refusing. connectedhomeip bridge-app (examples/bridge-app/linux/main.cpp:583, `emberAfExternalAttributeWriteCallback`) answers FAILURE when the device is not reachable | FAILURE at once for every command of the device's clusters; reads and attribute writes pass | no callback that is known to hang until the 5 s timeout; the controller learns at once |
+| Commands to an unreachable device | 9.13.5.2: Reachable only tells a client that communication might fail; nothing about refusing. connectedhomeip bridge-app (examples/bridge-app/linux/main.cpp:583, `emberAfExternalAttributeWriteCallback`) answers FAILURE when the device is not reachable | FAILURE at once for every command and attribute write of the device's clusters (a thermostat's setpoint is a write); reads pass | no callback that is known to hang until the 5 s timeout; the controller learns at once |
 | Identify on the Aggregator, Actions cluster (EndpointLists, rooms) | SHOULD (9.12.2.5, 9.12.2.1) | not served | later |
 | Outputs at creation | StartUpOnOff and StartUpCurrentLevel set the state at a device's power-up; connectedhomeip bridge-app keeps bridged state in the application (`main.cpp:90-98`, external attribute storage) and has no start-up behaviour | `Env` marks the endpoint `Bridged`: On/Off and Level Control load the stored value but neither drive the output nor apply StartUp* at creation; the attributes stay readable and writable | a bridge start is not the bridged device's power-up: it would switch every exposed lamp; the application reports the real state |
 | Power Source | 9.12.2.3: only when known | not served | vclu does not know mains/battery state |

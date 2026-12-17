@@ -10,6 +10,7 @@ import (
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
+	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
@@ -17,19 +18,20 @@ import (
 )
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
-// On a fresh store they get endpoints 2 (plug) to 9 (button) and 10 (a window covering
-// with a simulated motor); "extra" (a plug) comes and goes with SIGUSR2 or the app pipe.
+// On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
+// simulated motor) and 11 (a thermostat); "extra" (a plug) comes and goes with SIGUSR2 or the app pipe.
 type dutBridge struct {
-	n     *node.Node
-	br    *bridge.Bridge
-	logf  func(string, ...any)
-	plugs map[string]*devices.OnOff
-	meas  map[string]*devices.Measurement
-	cont  *devices.ContactSensor
-	occ   *devices.OccupancySensor
-	btn   *devices.GenericSwitch
-	cover *coverMotor
-	lo    lightOpts // -delay and -fail-onoff for the plugs and lights
+	n      *node.Node
+	br     *bridge.Bridge
+	logf   func(string, ...any)
+	plugs  map[string]*devices.OnOff
+	meas   map[string]*devices.Measurement
+	cont   *devices.ContactSensor
+	occ    *devices.OccupancySensor
+	btn    *devices.GenericSwitch
+	cover  *coverMotor
+	thermo *devices.Thermostat
+	lo     lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
 	ops sync.Mutex
@@ -102,6 +104,20 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 			_ = m.cover.ReportLift(start[0]) // the real state right after Add
 			_ = m.cover.ReportTilt(start[1])
 			return m.cover.ReportMotion(windowcovering.Stopped, windowcovering.Stopped)
+		},
+		func() error {
+			return d.add("thermostat-1", "Thermostat", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				var err error
+				d.thermo, err = devices.NewThermostat(env, devices.ThermostatConfig{RunningState: true,
+					SetHeatingSetpoint: func(v int16) error { return lo.output(logf, "thermostat-1: setpoint", v, false) },
+					SetSystemMode:      func(m tc.SystemModeEnum) error { return lo.output(logf, "thermostat-1: mode", m, false) }})
+				if err != nil {
+					return nil, err
+				}
+				th := d.thermo.Thermostat
+				go func() { _ = th.ReportLocalTemperature(2150) }() // a first reading once the loop runs
+				return d.thermo.Endpoint, nil
+			})
 		},
 	}
 	for _, s := range steps {
@@ -258,6 +274,12 @@ func (d *dutBridge) run(c pipeCommand) error {
 		}
 		return d.br.SetReachable(c.UniqueID, *c.Reachable)
 	case "SetMeasuredValue":
+		if c.UniqueID == "thermostat-1" { // its LocalTemperature
+			if c.Value == nil {
+				return d.thermo.Thermostat.ReportLocalTemperatureUnknown()
+			}
+			return d.thermo.Thermostat.ReportLocalTemperature(int16(*c.Value))
+		}
 		m := d.meas[c.UniqueID]
 		if m == nil {
 			return bridge.ErrUnknown

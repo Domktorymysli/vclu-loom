@@ -1,6 +1,7 @@
 # Python certification TCs for loom-dut -bridge (CERT_DUT=bridge): Aggregator on 1, plug 2, On/Off
 # Light 3, Dimmable Light 4, temperature 5, humidity 6, contact 7, occupancy 8, Generic Switch 9,
-# Window Covering 10 (connectedhomeip has no python WNCV TCs; bridge-yaml.txt has them).
+# Window Covering 10 (connectedhomeip has no python WNCV TCs; bridge-yaml.txt has them),
+# Thermostat 11.
 # The app pipe (/tmp/loom_app_pipe) plays the operator, as connectedhomeip CI does with --app-pipe.
 # Device composition and conformance over the whole bridge
 TC_DeviceBasicComposition @precommission
@@ -24,3 +25,6 @@ TC_IDM_4_2
 TC_ACE_1_4 --int-arg PIXIT.ACE.APPENDPOINT:2 --int-arg PIXIT.ACE.APPDEVTYPEID:0x010A --string-arg PIXIT.ACE.APPCLUSTER:OnOff --string-arg PIXIT.ACE.APPATTRIBUTE:OnOff
 # The plug's On/Off on a bridged endpoint
 TC_OO_2_7 --endpoint 2
+# Thermostat (heating only): setpoint and limit writes, SetpointRaiseLower. Not TC_TSTAT_2_3
+# (AUTO) nor TC_TSTAT_4_x (presets, schedules).
+TC_TSTAT_2_2 --endpoint 11
