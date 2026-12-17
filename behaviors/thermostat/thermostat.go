@@ -95,11 +95,14 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 	case f&tc.FeatureAutoMode != 0 && f&(tc.FeatureHeating|tc.FeatureCooling) != tc.FeatureHeating|tc.FeatureCooling:
 		return nil, fmt.Errorf("thermostat: AUTO needs heating and cooling")
 	}
-	if cfg.AbsMinHeat == 0 && cfg.AbsMaxHeat == 0 {
-		cfg.AbsMinHeat, cfg.AbsMaxHeat = DefaultAbsMinHeat, DefaultAbsMaxHeat
-	}
-	if cfg.AbsMinCool == 0 && cfg.AbsMaxCool == 0 {
-		cfg.AbsMinCool, cfg.AbsMaxCool = DefaultAbsMinCool, DefaultAbsMaxCool
+	for _, l := range []struct {
+		v   *int16
+		def int16
+	}{{&cfg.AbsMinHeat, DefaultAbsMinHeat}, {&cfg.AbsMaxHeat, DefaultAbsMaxHeat},
+		{&cfg.AbsMinCool, DefaultAbsMinCool}, {&cfg.AbsMaxCool, DefaultAbsMaxCool}} {
+		if *l.v == 0 { // each limit its own default
+			*l.v = l.def
+		}
 	}
 	if cfg.AbsMinHeat < MinTemperature || cfg.AbsMinHeat > cfg.AbsMaxHeat {
 		return nil, fmt.Errorf("thermostat: heat limits %d..%d", cfg.AbsMinHeat, cfg.AbsMaxHeat)
@@ -112,6 +115,12 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 	}
 	if cfg.DeadBand < 0 {
 		return nil, fmt.Errorf("thermostat: deadband %d", cfg.DeadBand)
+	}
+	// The fix computes AbsMaxHeat + deadband and AbsMinCool - deadband in int16.
+	if db := int32(cfg.DeadBand) * 10; f&tc.FeatureAutoMode != 0 &&
+		(int32(cfg.AbsMaxHeat)+db > 32767 || int32(cfg.AbsMinCool)-db < MinTemperature) {
+		return nil, fmt.Errorf("thermostat: limits %d..%d and %d..%d leave no room for the deadband in the temperature range",
+			cfg.AbsMinHeat, cfg.AbsMaxHeat, cfg.AbsMinCool, cfg.AbsMaxCool)
 	}
 	if cfg.HeatingSetpoint == 0 {
 		cfg.HeatingSetpoint = DefaultHeatSetpoint
@@ -133,9 +142,9 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("thermostat: system mode %d", cfg.SystemMode)
 	}
 	s.heatOut = endpoint.NewOutlet(env, "heating setpoint", cfg.SetHeatingSetpoint)
-	s.heatOut.OnRevert(func(v int16) { s.reportSetpoint(tc.AttributeOccupiedHeatingSetpoint, v) })
+	s.heatOut.OnRevert(func(v int16) { s.revertSetpoint(tc.AttributeOccupiedHeatingSetpoint, v) })
 	s.coolOut = endpoint.NewOutlet(env, "cooling setpoint", cfg.SetCoolingSetpoint)
-	s.coolOut.OnRevert(func(v int16) { s.reportSetpoint(tc.AttributeOccupiedCoolingSetpoint, v) })
+	s.coolOut.OnRevert(func(v int16) { s.revertSetpoint(tc.AttributeOccupiedCoolingSetpoint, v) })
 	s.modeOut = endpoint.NewOutlet(env, "system mode", cfg.SetSystemMode)
 	s.modeOut.OnRevert(s.setModeReported)
 	s.info = im.ClusterInfo{ID: tc.ID, Revision: tc.Revision, FeatureMap: uint32(f)}
@@ -281,7 +290,7 @@ func (s *Server) csoAllowed(c tc.ControlSequenceOfOperationEnum) bool {
 
 // modeAllowed: the SystemModes of the features (CHIP SetSystemMode) that the sequence c
 // allows (4.3 ControlSequenceOfOperationEnum: a cooling sequence has no Heat, a heating one
-// no Cool, Auto needs both); FanOnly and Dry when configured. EmergencyHeat, Precooling and
+// no Cool); FanOnly and Dry when configured. EmergencyHeat, Precooling and
 // Sleep are not offered (CONFORMANCE.md).
 func (s *Server) modeAllowed(m tc.SystemModeEnum, c tc.ControlSequenceOfOperationEnum) bool {
 	coolSeq := c == tc.ControlSequenceOfOperationCoolingOnly || c == tc.ControlSequenceOfOperationCoolingWithReheat
@@ -294,7 +303,7 @@ func (s *Server) modeAllowed(m tc.SystemModeEnum, c tc.ControlSequenceOfOperatio
 	case tc.SystemModeCool:
 		return s.sp.cool && !heatSeq
 	case tc.SystemModeAuto:
-		return s.sp.auto && !coolSeq && !heatSeq
+		return s.sp.auto // any sequence, as CHIP and matter.js (CONFORMANCE.md)
 	case tc.SystemModeFanOnly:
 		return s.cfg.FanOnly
 	case tc.SystemModeDry:
@@ -362,7 +371,7 @@ func (s *Server) change(edit func(p *setpoints, ch *attrSet) error) error {
 	if !p.fix(&ch) {
 		return im.ConstraintError
 	}
-	s.commit(p, 0)
+	s.commit(p, 0, true)
 	return nil
 }
 
@@ -387,9 +396,10 @@ func (p *setpoints) get(a tc.AttributeID) int16 {
 	return p.coolSP
 }
 
-// commit makes p current: changed values are reported and persisted; a changed setpoint
-// goes to its output, unless reported says it came from the device (then it is confirmed).
-func (s *Server) commit(p setpoints, reported attrSet) {
+// commit makes p current: changed values are reported and persisted; with send, a changed
+// setpoint goes to its output, unless reported says it came from the device (then it is
+// confirmed). Without send (a revert) the outputs are left alone.
+func (s *Server) commit(p setpoints, reported attrSet, send bool) {
 	old := s.sp
 	s.sp = p
 	for _, a := range setpointAttrs {
@@ -405,7 +415,7 @@ func (s *Server) commit(p setpoints, reported attrSet) {
 	}{{tc.AttributeOccupiedHeatingSetpoint, p.heat, s.heatOut}, {tc.AttributeOccupiedCoolingSetpoint, p.cool, s.coolOut}} {
 		v := p.get(o.a)
 		switch {
-		case !o.on:
+		case !o.on || !send:
 		case reported.has(o.a):
 			o.out.Confirm(v)
 		case v != old.get(o.a):
@@ -581,8 +591,8 @@ func (s *Server) ReportCoolingSetpoint(centi int16) error {
 	return s.Env.Run(func() { s.reportSetpoint(tc.AttributeOccupiedCoolingSetpoint, centi) })
 }
 
-// reportSetpoint sets a setpoint from the device (Report, a revert): clamped, then fixed as
-// a change of that setpoint.
+// reportSetpoint sets a setpoint from the device (Report): clamped, then fixed as a change of
+// that setpoint; the other setpoint moved by the deadband goes to its output.
 func (s *Server) reportSetpoint(a tc.AttributeID, v int16) {
 	p := s.sp
 	l, sp := &p.heatL, &p.heatSP
@@ -603,7 +613,33 @@ func (s *Server) reportSetpoint(a tc.AttributeID, v int16) {
 		s.Env.Log("endpoint %d: reported setpoint %d breaks the deadband", s.Env.Endpoint, v)
 		return
 	}
-	s.commit(p, ch&(1<<a))
+	s.commit(p, ch&(1<<a), true)
+}
+
+// revertSetpoint puts a setpoint whose callback failed back to its last confirmed value v,
+// clamped into its limits and, with AUTO, kept a deadband from the other setpoint as it is
+// now. It neither sends nor confirms, and never moves the other setpoint: two failing
+// callbacks cannot drive each other back and forth.
+func (s *Server) revertSetpoint(a tc.AttributeID, v int16) {
+	p := s.sp
+	db := int32(0)
+	if p.auto {
+		db = int32(p.db)
+	}
+	if a == tc.AttributeOccupiedHeatingSetpoint {
+		l := p.heatL
+		if p.auto {
+			l.max = int16(min(int32(l.max), int32(p.coolSP)-db)) // >= heatSP >= l.min: p is valid
+		}
+		p.heatSP = l.clamp(v)
+	} else {
+		l := p.coolL
+		if p.auto {
+			l.min = int16(max(int32(l.min), int32(p.heatSP)+db))
+		}
+		p.coolSP = l.clamp(v)
+	}
+	s.commit(p, 0, false)
 }
 
 // ReportSystemMode sets the mode seen at the device (one this thermostat allows; others are

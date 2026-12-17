@@ -28,9 +28,11 @@ type ThermostatConfig struct {
 	Cooling, CoolingOnly, Auto bool
 	// FanOnly and Dry add those SystemModes (an air conditioner's fan and dry programs).
 	FanOnly, Dry bool
-	// Limits of the setpoints; both 0 are 7.00..30.00 °C (heating) and 16.00..32.00 °C (cooling).
-	MinHeat, MaxHeat int16
-	MinCool, MaxCool int16
+	// AbsMin/AbsMax Heat/CoolSetpointLimit, what the device can do; each 0 takes its own
+	// default: 7.00 and 30.00 °C (heating), 16.00 and 32.00 °C (cooling). Controllers may
+	// narrow them with the Min/Max*SetpointLimit attributes.
+	AbsMinHeat, AbsMaxHeat int16
+	AbsMinCool, AbsMaxCool int16
 	// DeadBand is the minimum distance of the setpoints with Auto, in 0.1 °C; 0 is 2.0 °C.
 	DeadBand int8
 	// RunningState serves ThermostatRunningState; report it with Thermostat.ReportHeating,
@@ -71,7 +73,7 @@ func NewThermostat(env *endpoint.Env, cfg ThermostatConfig) (*Thermostat, error)
 	d.Groups = groups.New(env, groups.Config{Identifying: d.Identify.Identifying})
 	var err error
 	d.Thermostat, err = thermostat.New(env, thermostat.Config{Features: f,
-		AbsMinHeat: cfg.MinHeat, AbsMaxHeat: cfg.MaxHeat, AbsMinCool: cfg.MinCool, AbsMaxCool: cfg.MaxCool,
+		AbsMinHeat: cfg.AbsMinHeat, AbsMaxHeat: cfg.AbsMaxHeat, AbsMinCool: cfg.AbsMinCool, AbsMaxCool: cfg.AbsMaxCool,
 		DeadBand: cfg.DeadBand, HeatingSetpoint: cfg.HeatingSetpoint, CoolingSetpoint: cfg.CoolingSetpoint,
 		SystemMode: cfg.SystemMode, FanOnly: cfg.FanOnly, Dry: cfg.Dry, RunningState: cfg.RunningState,
 		SetHeatingSetpoint: cfg.SetHeatingSetpoint, SetCoolingSetpoint: cfg.SetCoolingSetpoint, SetSystemMode: cfg.SetSystemMode})
