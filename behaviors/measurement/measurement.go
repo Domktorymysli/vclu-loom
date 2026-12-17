@@ -1,7 +1,8 @@
 // Package measurement is the Temperature Measurement (Application Cluster
-// Specification 1.6.1, 2.3) and Relative Humidity Measurement (2.6) cluster servers:
-// MeasuredValue, MinMeasuredValue, MaxMeasuredValue and the optional Tolerance.
-// Behaviour follows connectedhomeip TemperatureMeasurementCluster.cpp and
+// Specification 1.6.1, 2.3), Illuminance Measurement (2.2) and Relative Humidity
+// Measurement (2.6) cluster servers: MeasuredValue, MinMeasuredValue, MaxMeasuredValue,
+// the optional Tolerance and (illuminance) LightSensorType. Behaviour follows
+// connectedhomeip TemperatureMeasurementCluster.cpp, IlluminanceMeasurementCluster.cpp and
 // RelativeHumidityMeasurementCluster.cpp (commit 3e201930); CONFORMANCE.md lists the tests.
 //
 // Methods run on the node loop unless their comment says otherwise.
@@ -10,6 +11,7 @@ package measurement
 import (
 	"fmt"
 
+	il "github.com/Domktorymysli/vclu-loom/clusters/illuminancemeasurement"
 	rh "github.com/Domktorymysli/vclu-loom/clusters/relativehumiditymeasurement"
 	tm "github.com/Domktorymysli/vclu-loom/clusters/temperaturemeasurement"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -24,6 +26,9 @@ const (
 	MaxMinTemperature = 32766  // MinMeasuredValue upper bound
 	MaxMinHumidity    = 9999   // MinMeasuredValue upper bound (0.01 %)
 	MaxHumidity       = 10000
+	MinMinIlluminance = 1 // MinMeasuredValue bounds of illuminance (2.2.5.2)
+	MaxMinIlluminance = 0xFFFD
+	MaxIlluminance    = 0xFFFE // MaxMeasuredValue and MeasuredValue upper bound (2.2.5.1, 2.2.5.3)
 	MaxTolerance      = 2048
 )
 
@@ -31,6 +36,8 @@ const (
 type Config struct {
 	Min, Max  dm.Nullable[int32]
 	Tolerance dm.Optional[uint16]
+	// LightSensorType of an illuminance server, served when present (null: unknown).
+	LightSensorType dm.Optional[dm.Nullable[il.LightSensorTypeEnum]]
 }
 
 // Server is a measurement cluster server; values are in the cluster's units
@@ -42,12 +49,14 @@ type Server struct {
 	value    dm.Nullable[int32]
 	min, max dm.Nullable[int32]
 	tol      dm.Optional[uint16]
+	lst      dm.Optional[dm.Nullable[il.LightSensorTypeEnum]]
 }
 
 type kind struct {
 	cluster  uint32
 	revision uint16
 	signed   bool
+	zero     bool // MeasuredValue 0 is always valid (illuminance: too low to measure)
 	// bounds of MinMeasuredValue and of MaxMeasuredValue / MeasuredValue
 	minLo, minHi, hi int32
 }
@@ -55,6 +64,7 @@ type kind struct {
 var (
 	temperature = kind{cluster: tm.ID, revision: tm.Revision, signed: true, minLo: MinTemperature, minHi: MaxMinTemperature, hi: 32767}
 	humidity    = kind{cluster: rh.ID, revision: rh.Revision, minLo: 0, minHi: MaxMinHumidity, hi: MaxHumidity}
+	illuminance = kind{cluster: il.ID, revision: il.Revision, zero: true, minLo: MinMinIlluminance, minHi: MaxMinIlluminance, hi: MaxIlluminance}
 )
 
 // NewTemperature returns a Temperature Measurement server; an invalid range is an error.
@@ -67,8 +77,22 @@ func NewHumidity(env *endpoint.Env, cfg Config) (*Server, error) {
 	return newServer(env, humidity, cfg)
 }
 
+// NewIlluminance returns an Illuminance Measurement server; an invalid range is an error.
+// Values are 10000*log10(lux)+1 (LuxValue converts), 0 is too low to measure.
+func NewIlluminance(env *endpoint.Env, cfg Config) (*Server, error) {
+	return newServer(env, illuminance, cfg)
+}
+
 func newServer(env *endpoint.Env, k kind, cfg Config) (*Server, error) {
-	s := &Server{Base: endpoint.NewBase(env, k.cluster), kind: k, tol: cfg.Tolerance}
+	s := &Server{Base: endpoint.NewBase(env, k.cluster), kind: k, tol: cfg.Tolerance, lst: cfg.LightSensorType}
+	if cfg.LightSensorType.Present() && k.cluster != il.ID {
+		return nil, fmt.Errorf("measurement: LightSensorType is an Illuminance Measurement attribute")
+	}
+	if v, ok := cfg.LightSensorType.Get(); ok {
+		if x, set := v.Get(); set && x > il.LightSensorTypeCMOS {
+			return nil, fmt.Errorf("measurement: LightSensorType %d", x)
+		}
+	}
 	if t, ok := cfg.Tolerance.Get(); ok && t > MaxTolerance {
 		return nil, fmt.Errorf("measurement: Tolerance %d over %d", t, MaxTolerance)
 	}
@@ -77,15 +101,20 @@ func newServer(env *endpoint.Env, k kind, cfg Config) (*Server, error) {
 	}
 	s.info = im.ClusterInfo{ID: k.cluster, Revision: k.revision}
 	add := func(id uint32, typ, access, quality string) {
-		if id != attrTolerance || s.tol.Present() {
+		if (id != attrTolerance || s.tol.Present()) && (id != attrLightSensorType || s.lst.Present()) {
 			s.info.Attributes = append(s.info.Attributes, endpoint.AttributeInfo(id, typ, access, quality))
 		}
 	}
-	if k.signed {
+	switch k.cluster {
+	case tm.ID:
 		for _, a := range tm.Attributes {
 			add(uint32(a.ID), a.Type, a.Access, a.Quality)
 		}
-	} else {
+	case il.ID:
+		for _, a := range il.Attributes {
+			add(uint32(a.ID), a.Type, a.Access, a.Quality)
+		}
+	default:
 		for _, a := range rh.Attributes {
 			add(uint32(a.ID), a.Type, a.Access, a.Quality)
 		}
@@ -93,12 +122,13 @@ func newServer(env *endpoint.Env, k kind, cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// The attribute IDs are the same in both clusters.
+// The attribute IDs are the same in the three clusters; LightSensorType is illuminance only.
 const (
-	attrMeasured  = uint32(tm.AttributeMeasuredValue)
-	attrMin       = uint32(tm.AttributeMinMeasuredValue)
-	attrMax       = uint32(tm.AttributeMaxMeasuredValue)
-	attrTolerance = uint32(tm.AttributeTolerance)
+	attrMeasured        = uint32(tm.AttributeMeasuredValue)
+	attrMin             = uint32(tm.AttributeMinMeasuredValue)
+	attrMax             = uint32(tm.AttributeMaxMeasuredValue)
+	attrTolerance       = uint32(tm.AttributeTolerance)
+	attrLightSensorType = uint32(il.AttributeLightSensorType)
 )
 
 // MeasuredValue returns the MeasuredValue attribute.
@@ -108,11 +138,12 @@ func (s *Server) MeasuredValue() dm.Nullable[int32] { return s.value }
 func (s *Server) MinMeasuredValue() dm.Nullable[int32] { return s.min }
 func (s *Server) MaxMeasuredValue() dm.Nullable[int32] { return s.max }
 
-// SetMeasuredValue sets MeasuredValue; outside the range (or above the humidity
-// maximum) it is CONSTRAINT_ERROR (CHIP SetMeasuredValue). Null is always accepted.
+// SetMeasuredValue sets MeasuredValue; outside the range (or above the cluster's
+// maximum) it is CONSTRAINT_ERROR (CHIP SetMeasuredValue). Null is always accepted,
+// and an illuminance of 0 (too low to measure) too.
 func (s *Server) SetMeasuredValue(v dm.Nullable[int32]) error {
-	if x, ok := v.Get(); ok {
-		if !s.kind.signed && (x < 0 || x > MaxHumidity) {
+	if x, ok := v.Get(); ok && (!s.kind.zero || x != 0) {
+		if !s.kind.signed && (x < 0 || x > s.kind.hi) {
 			return im.ConstraintError
 		}
 		if s.kind.signed && (x < -32768 || x > 32767) {
@@ -198,6 +229,12 @@ func (s *Server) Read(_ *im.Context, attr uint32, w *tlv.Writer, t tlv.Tag) erro
 			return im.UnsupportedAttribute
 		}
 		w.Uint(t, uint64(t2))
+	case attrLightSensorType:
+		v, ok := s.lst.Get()
+		if !ok {
+			return im.UnsupportedAttribute
+		}
+		endpoint.PutNullable8(w, t, v)
 	default:
 		return im.UnsupportedAttribute
 	}

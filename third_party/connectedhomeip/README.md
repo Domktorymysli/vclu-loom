@@ -147,4 +147,8 @@ Commands,Coupling,Persistence,Scenes}.cpp` in `app-cluster-tests/`, the server Y
 `src/python_testing/TC_CC_{2_1,2_2,6_5,10_1}.py` in `cert-python/`, same commit, unchanged
 (`behaviors/colorcontrol`). Not the EnhancedHue and ColorLoop plans (`Test_TC_CC_7_*`, `9_*`).
 
+Illuminance Measurement: `src/app/clusters/illuminance-measurement-server/tests/TestIlluminanceMeasurementCluster.cpp`
+in `app-cluster-tests/` and `Test_TC_ILL_2_1.yaml`, `Test_TC_ILL_2_2.yaml` in `cert-yaml/`, same commit,
+unchanged (`behaviors/measurement`); there are no python ILL tests at that commit.
+
 Update: refetch each file with the `gh api` command above, record the SHA, re-check the ports.

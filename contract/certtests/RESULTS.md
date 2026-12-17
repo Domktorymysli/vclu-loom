@@ -128,3 +128,8 @@ light is on 13, 13 on its own branch), 17.12.2026, with its TSTAT PICS from
 pass, Test_TC_TSTAT_2_1 passes with 25 steps run. The heating thermostat on 11 still passes
 TC_TSTAT_2_2 and Test_TC_TSTAT_2_1 (13 steps); TC_DeviceBasicComposition passes,
 TC_DeviceConformance shows only the Operational Credentials commands 0x0C-0x0E.
+
+Light sensor (lux-1, endpoint 15; 17.12.2026):
+Test_TC_ILL_2_1 (5 steps, LightSensorType read) and Test_TC_ILL_2_2 (the range; the readings after
+covering the sensor need an operator) pass; TC_DeviceBasicComposition passes, TC_DeviceConformance
+has only the known Operational Credentials 0x0C-0x0E.

@@ -42,3 +42,6 @@ Test_TC_CC_6_1 --endpoint 13
 Test_TC_CC_6_2 --endpoint 13
 Test_TC_CC_6_3 --endpoint 13
 Test_TC_CC_8_1 --endpoint 13
+# Light sensor on 15. ILL_2_2's readings after covering the sensor need an operator.
+Test_TC_ILL_2_1 --endpoint 15
+Test_TC_ILL_2_2 --endpoint 15
