@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/clock"
+	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/node"
 	"github.com/Domktorymysli/vclu-loom/storage"
 )
@@ -64,4 +65,49 @@ func TestBridgeSetChangesConcurrently(t *testing.T) {
 	if !slices.Equal(plugs, exposed) {
 		t.Errorf("plug map %v, bridge %v", plugs, exposed)
 	}
+}
+
+// The fan is on the bridge and the app pipe's SetFanPercent reports its knob.
+func TestBridgeFan(t *testing.T) {
+	loop := make(chan func(), 64)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case f := <-loop:
+				f()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	n, err := node.New(node.Config{Store: storage.NewMemory(), Clock: clock.Real(), Post: func(f func()) { loop <- f },
+		Passcode: 20202021, Discriminator: 3840, BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDUTBridge(n, func(string, ...any) {}, lightOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.fan.HasDeviceType(devices.TypeFan.ID) || !slices.Contains(d.br.Devices(), "fan-1") {
+		t.Fatal("no fan on the bridge")
+	}
+	v := int32(101)
+	if err := d.run(pipeCommand{Name: "SetFanPercent", Value: &v}); err == nil {
+		t.Error("101 % accepted")
+	}
+	v = 70
+	if err := d.run(pipeCommand{Name: "SetFanPercent", Value: &v}); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan uint8)
+	for range 100000 { // Report runs on the loop after the hand-off
+		loop <- func() { got <- d.fan.FanControl.PercentCurrent() }
+		if <-got == 70 {
+			return
+		}
+	}
+	t.Fatal("PercentCurrent never 70")
 }

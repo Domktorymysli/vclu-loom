@@ -247,11 +247,12 @@ func (d *Driver) drain() {
 // sent since; a value replaced while waiting in the Driver is answered with the
 // outcome of the value that replaced it.
 type Outlet[T any] struct {
-	env    *Env
-	d      *Driver
-	key    string
-	fn     func(T) error
-	revert func(T)
+	env     *Env
+	d       *Driver
+	key     string
+	fn      func(T) error
+	revert  func(T)
+	confirm func(T)
 	// loop only
 	seq       uint64
 	doneSeq   uint64 // seq of the last value whose function returned
@@ -276,6 +277,9 @@ func NewOutlet[T any](env *Env, name string, fn func(T) error) *Outlet[T] {
 // OnRevert sets what puts the attribute back to the last confirmed value after the
 // function failed; it runs on the loop. nil: failures are only logged.
 func (o *Outlet[T]) OnRevert(f func(T)) { o.revert = f }
+
+// OnConfirm sets what runs on the loop when the function accepted a value (the device took it).
+func (o *Outlet[T]) OnConfirm(f func(T)) { o.confirm = f }
 
 // Confirm records v as the value at the device (the start value, a Report); on the loop.
 func (o *Outlet[T]) Confirm(v T) {
@@ -331,6 +335,9 @@ func (o *Outlet[T]) done(v T, seq uint64, waiters []*command, err error) {
 	if !o.env.Closed() {
 		if err == nil {
 			o.Confirm(v)
+			if o.confirm != nil {
+				o.confirm(v)
+			}
 		} else {
 			o.env.logf("endpoint %d: %s(%v): %v", o.env.Endpoint, o.key, v, err)
 			if seq == o.seq && o.known && o.revert != nil {

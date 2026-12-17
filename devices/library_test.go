@@ -69,6 +69,7 @@ func TestDeviceLibrary(t *testing.T) {
 		"GenericSwitch.xml":     sw.Endpoint,
 		"WindowCovering.xml":    cover.Endpoint,
 		"Thermostat.xml":        th.Endpoint,
+		"Fan.xml":               NewFan(env(), FanConfig{}).Endpoint,
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {

@@ -8,8 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
+	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
 	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -19,7 +21,8 @@ import (
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
-// simulated motor) and 11 (a thermostat); "extra" (a plug) comes and goes with SIGUSR2 or the app pipe.
+// simulated motor), 11 (a thermostat) and 12 (a fan); "extra" (a plug) comes and goes with
+// SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n      *node.Node
 	br     *bridge.Bridge
@@ -31,6 +34,7 @@ type dutBridge struct {
 	btn    *devices.GenericSwitch
 	cover  *coverMotor
 	thermo *devices.Thermostat
+	fan    *devices.Fan
 	lo     lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
@@ -117,6 +121,14 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 				th := d.thermo.Thermostat
 				go func() { _ = th.ReportLocalTemperature(2150) }() // a first reading once the loop runs
 				return d.thermo.Endpoint, nil
+			})
+		},
+		func() error {
+			return d.add("fan-1", "Fan", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				d.fan = devices.NewFan(env, devices.FanConfig{Sequence: fc.FanModeSequenceOffLowMedHighAuto, SpeedMax: 10, Step: true,
+					SetFan: func(v fancontrol.Setting) error { return lo.output(logf, "fan-1: setting", v, false) }})
+				_ = d.fan.FanControl.Report(0) // the fan is off at start (Run keeps the order of Reports)
+				return d.fan.Endpoint, nil
 			})
 		},
 	}
@@ -211,7 +223,7 @@ type pipeCommand struct {
 	MultiPressReleasedTimeMillis int
 	LongPressDelayMillis         int
 	LongPressDurationMillis      int
-	// ours: AddPlug, Remove, Rename, SetReachable, SetMeasuredValue
+	// ours: AddPlug, Remove, Rename, SetReachable, SetMeasuredValue, SetFanPercent (Value, the fan's knob)
 	UniqueID  string
 	Label     string
 	Reachable *bool
@@ -288,6 +300,11 @@ func (d *dutBridge) run(c pipeCommand) error {
 			return m.Measurement.ReportUnknown()
 		}
 		return m.Measurement.Report(*c.Value)
+	case "SetFanPercent":
+		if c.Value == nil || *c.Value < 0 || *c.Value > 100 {
+			return fmt.Errorf("no Value in 0-100")
+		}
+		return d.fan.FanControl.Report(uint8(*c.Value))
 	}
 	return fmt.Errorf("unknown command")
 }

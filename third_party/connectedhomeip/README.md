@@ -137,4 +137,8 @@ certification test plans `src/app/tests/suites/certification/Test_TC_{OO,LVL,I,G
 `support_modules/tstat_utils.py`. The behaviors (`behaviors/onoff`, ...) port their cases by hand
 and cite file and line. Not used by the build.
 
+Fan Control: `src/app/clusters/fan-control-server/tests/TestFanControlCluster.cpp` in
+`app-cluster-tests/` and `Test_TC_FAN_2_2.yaml` in `cert-yaml/`, same commit, unchanged
+(`behaviors/fancontrol`).
+
 Update: refetch each file with the `gh api` command above, record the SHA, re-check the ports.

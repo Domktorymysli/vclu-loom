@@ -106,3 +106,18 @@ Test_TC_BRBINFO_2_2 (manual steps only).
 Rerun on 15.12.2026 after the rebase on the deferred command responses (bridged commands answered
 after their callbacks, FAILURE when unreachable): the same, python 13 pass / 2 fail (the same two) /
 1 not applicable, YAML 9/9.
+
+Fan (endpoint 12, 17.12.2026): TC_FAN_2_1, 3_1, 3_2, 3_5 and Test_TC_FAN_2_2 pass. TC_FAN_3_1 failed
+first ("3 != 2 Number of FanMode reports doesn't match the number of PercentSetting reports"): it
+subscribes to each attribute separately (5 subscriptions on one session) and counts the reports
+right after reading FanMode, but our reports went out from a timer after the write's answer, at
+most 2 per session in flight, so the last PercentSetting report came after the count. Reports due
+after a request now start at the end of that request, before the next one is handled (CHIP
+schedules its engine for the next turn of its event loop instead), and a session may have up to 8
+in flight while half of the 16 slots are free, 2 always (node TestFanReportsBeforeNextAnswer, im
+TestReportDue*, TestReportSlotsShared); TC_FAN_3_1 then passed 4 runs of 4.
+
+Rerun on 17.12.2026 with the Window Covering (10), Thermostat (11) and Fan (12), after the report
+change above: python 18 pass / 2 fail / 1 not applicable (the same two: TC_DeviceConformance with
+only Operational Credentials 0x0C-0x0E, TC_OO_2_7 KeySetWrite), YAML 25/25 (14 WNCV, TSTAT_2_1,
+FAN_2_2 added); new python TCs TC_TSTAT_2_2, TC_FAN_2_1, 3_1, 3_2, 3_5 pass.
