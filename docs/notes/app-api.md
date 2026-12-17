@@ -134,6 +134,15 @@ th, _ := devices.NewThermostat(env, devices.ThermostatConfig{    // heating; 0.0
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.THE0001", Name: "Living room"}, th.Endpoint)
 _ = th.Thermostat.ReportLocalTemperature(2134)   // also ReportHeatingSetpoint, ReportSystemMode, ReportHeating
 
+env, _ = br.Env("CLU212345678.AC0001")           // an air conditioner: Cooling (CoolingOnly if it cannot heat)
+ac, _ := devices.NewThermostat(env, devices.ThermostatConfig{Auto: true, FanOnly: true, Dry: true,
+	SetHeatingSetpoint: func(c int16) error { return clu.Target("CLU212345678.AC0001", c) },
+	SetCoolingSetpoint: func(c int16) error { return clu.Target("CLU212345678.AC0001", c) },
+	SetSystemMode:      func(m thermostat.SystemModeEnum) error { return clu.Mode("CLU212345678.AC0001", m) },
+})                                               // Auto keeps the setpoints 2.0 °C apart (DeadBand)
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.AC0001", Name: "Bedroom AC"}, ac.Endpoint)
+_ = ac.Thermostat.ReportCoolingSetpoint(2400)    // also ReportCooling, ReportRunningState
+
 env, _ = br.Env("CLU212345678.AOU0001")
 fan := devices.NewFan(env, devices.FanConfig{     // Off/Low/Medium/High; SpeedMax, Step, Auto optional
 	SetFan: func(s fancontrol.Setting) error { return clu.Analog("CLU212345678.AOU0001", s.Percent) }, // 0-100, null in Auto
@@ -184,6 +193,8 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   holds only invoke responses; a failed callback reverts the value. SetpointRaiseLower waits.
   `Report` what the device shows after the callback returned: a Report made while a value is
   still on its way shows until the next Report, even when the callback then accepts the value.
+  With Auto a setpoint written (or reported) closer than the deadband to the other moves the
+  other one, which goes to its own callback (CHIP Setpoints::Fix).
 - **Color light**: `SetColor` gets the color in its mode at full brightness (the level scales it);
   `Color.RGB`/`RGBW` give the channels. A transition hands over a value per 100 ms tick (the
   Driver keeps the latest) and is answered at its start; a jump (TransitionTime 0) is answered

@@ -27,8 +27,10 @@ type fixture struct {
 	env      *endpoint.Env
 	rec      *et.Recorder
 	setpts   []int16 // outputs
+	coolpts  []int16
 	modes    []tc.SystemModeEnum
 	setptErr error
+	coolErr  error
 	modeErr  error
 }
 
@@ -37,6 +39,7 @@ func newFixture(t *testing.T, cfg Config, store storage.Store) *fixture {
 	env, _, rec := et.Env(store)
 	f := &fixture{t: t, env: env, rec: rec}
 	cfg.SetHeatingSetpoint = func(v int16) error { f.setpts = append(f.setpts, v); return f.setptErr }
+	cfg.SetCoolingSetpoint = func(v int16) error { f.coolpts = append(f.coolpts, v); return f.coolErr }
 	cfg.SetSystemMode = func(m tc.SystemModeEnum) error { f.modes = append(f.modes, m); return f.modeErr }
 	s, err := New(env, cfg)
 	if err != nil {
@@ -44,7 +47,7 @@ func newFixture(t *testing.T, cfg Config, store storage.Store) *fixture {
 	}
 	f.s = s
 	f.rec.Clear()
-	f.setpts, f.modes = nil, nil // the start outputs (TestOutputsAtStart)
+	f.setpts, f.coolpts, f.modes = nil, nil, nil // the start outputs (TestOutputsAtStart)
 	return f
 }
 
