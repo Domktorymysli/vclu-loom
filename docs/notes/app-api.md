@@ -38,7 +38,8 @@ _ = n.Remove(1)                                  // stops it, deletes its stored
 - **Fabrics**: `RemoveFabric(index)` (any goroutine, waits for the loop) removes a paired
   ecosystem as its RemoveFabric command would: Leave event, ACL, group keys, scenes, events,
   sessions and subscriptions of that fabric; the others stay. After the last one the window
-  stays closed until `OpenCommissioningWindow`. `Fabrics()` and `Sessions()` are loop-only, for reading.
+  stays closed until `OpenCommissioningWindow`. `Fabrics()` and `Sessions()` are loop-only, for reading; `CASESessions()` counts the active
+  CASE sessions from any goroutine (waits for the loop).
   Called from a callback during a command of that fabric, the command gets no answer (its session goes).
 - **Endpoint** (`endpoint.New(env, deviceTypes, servers...)`): device types plus cluster servers;
   the Descriptor is added. `node.Add`/`node.Remove` post to the loop and wait; a PartsList change

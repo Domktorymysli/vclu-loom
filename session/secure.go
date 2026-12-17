@@ -4,6 +4,7 @@ import (
 	"crypto/cipher"
 	"errors"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/exchange"
@@ -128,6 +129,29 @@ func (s *Secure) BindFabric(index uint8) error {
 
 // Find returns the session with Local Session Identifier id, or nil.
 func (m *Manager) Find(id uint16) *Secure { return m.secure[id] }
+
+// Active returns the active secure sessions of kind (0: PASE and CASE), by Local Session Identifier.
+func (m *Manager) Active(kind Kind) []*Secure {
+	var out []*Secure
+	for _, s := range m.secure {
+		if s.state == stateActive && (kind == 0 || s.kind == kind) {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Secure) int { return int(a.localID) - int(b.localID) })
+	return out
+}
+
+// Count returns how many secure sessions of kind (0: PASE and CASE) are active.
+func (m *Manager) Count(kind Kind) int {
+	n := 0
+	for _, s := range m.secure {
+		if s.state == stateActive && (kind == 0 || s.kind == kind) {
+			n++
+		}
+	}
+	return n
+}
 
 // Activation is what a finished session establishment hands to its session.
 type Activation struct {
