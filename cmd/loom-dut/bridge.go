@@ -28,8 +28,8 @@ const luxMin, luxMax = 1, 1e5
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
 // simulated motor), 11 (a thermostat), 12 (a fan), 13 (an Extended Color Light), 14 (an
-// air conditioner: a thermostat with cooling and Auto) and 15 (a light sensor); "extra" (a plug) comes and goes with
-// SIGUSR2 or the app pipe.
+// air conditioner: a thermostat with cooling and Auto) and 15 (a light sensor); "extra" (a
+// plug) comes and goes with SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n      *node.Node
 	br     *bridge.Bridge
