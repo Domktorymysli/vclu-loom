@@ -25,6 +25,11 @@ func TestLightSensorRange(t *testing.T) {
 		{name: "raw", cfg: LightSensorConfig{Min: dm.NonNull[int32](2), Max: dm.NonNull[int32](40000)}, min: dm.NonNull[int32](2), max: dm.NonNull[int32](40000)},
 		{name: "lux and raw", cfg: LightSensorConfig{MinLux: 1, Max: dm.NonNull[int32](3)}, bad: true},
 		{name: "NaN", cfg: LightSensorConfig{MaxLux: math.NaN()}, bad: true},
+		{name: "NaN minimum", cfg: LightSensorConfig{MinLux: math.NaN(), MaxLux: 1000}, bad: true},
+		// Ranges that collapse to one value once converted: Max must be at least Min+1.
+		{name: "0.5 lx to 1.00001 lx", cfg: LightSensorConfig{MinLux: 0.5, MaxLux: 1.00001}, bad: true},
+		{name: "maximum below 1 lx", cfg: LightSensorConfig{MaxLux: 0.5}, bad: true},
+		{name: "1 lx to 1.0002 lx", cfg: LightSensorConfig{MinLux: 1, MaxLux: 1.0002}, min: dm.NonNull[int32](1), max: dm.NonNull[int32](2)},
 		{name: "negative", cfg: LightSensorConfig{MinLux: -1}, bad: true},
 		{name: "max not above min", cfg: LightSensorConfig{MinLux: 100, MaxLux: 100}, bad: true},
 		{name: "raw min 0", cfg: LightSensorConfig{Min: dm.NonNull[int32](0)}, bad: true},

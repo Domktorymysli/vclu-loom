@@ -177,11 +177,12 @@ func TestBridgeLightSensor(t *testing.T) {
 	if !d.lux.HasDeviceType(devices.TypeLightSensor.ID) || !slices.Contains(d.br.Devices(), "lux-1") {
 		t.Fatal("no light sensor on the bridge")
 	}
-	v := int32(0xFFFF)
-	if err := d.run(pipeCommand{Name: "SetMeasuredValue", UniqueID: "lux-1", Value: &v}); err == nil {
-		t.Error("0xFFFF accepted")
+	for _, bad := range []int32{-1, 50002, 0xFFFE, 0xFFFF} { // above MaxMeasuredValue 50001: an error, not a silent drop
+		if err := d.run(pipeCommand{Name: "SetMeasuredValue", UniqueID: "lux-1", Value: &bad}); err == nil {
+			t.Errorf("%d accepted", bad)
+		}
 	}
-	v = 40001
+	v := int32(40001)
 	if err := d.run(pipeCommand{Name: "SetMeasuredValue", UniqueID: "lux-1", Value: &v}); err != nil {
 		t.Fatal(err)
 	}

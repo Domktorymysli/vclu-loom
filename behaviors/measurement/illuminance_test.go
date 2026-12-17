@@ -163,14 +163,18 @@ func TestLuxValue(t *testing.T) {
 		{0, 0},
 		{0.5, 0},       // below 1 lx: too low to measure
 		{0.9999999, 0}, // just below 1 lx
+		{0.9999, 0},    // would round to 1, but under the formula's 1 lx: too low to measure
 		{1, 1},
-		{1.0001, 1},     // 10000*log10(1.0001) = 0.43: rounds down
-		{1.00012, 2},    // 0.52: rounds up
-		{10, 10001},     // a decade is 10000
-		{100, 20001},    // living room
-		{1000, 30001},   // overcast day
-		{100000, 50001}, // direct sun
-		{3.576e6, MaxIlluminance},
+		{1.0001, 1},                    // 10000*log10(1.0001) = 0.43: rounds down
+		{1.00012, 2},                   // 0.52: rounds up
+		{10, 10001},                    // a decade is 10000
+		{100, 20001},                   // living room
+		{1000, 30001},                  // overcast day
+		{100000, 50001},                // direct sun
+		{3.5752e6, MaxIlluminance},     // 0xFFFE exactly (65534.003)
+		{3.5749e6, MaxIlluminance},     // 65533.64 rounds up
+		{3.5747e6, MaxIlluminance - 1}, // 65533.40
+		{MaxLux, MaxIlluminance},
 		{3.6e6, MaxIlluminance}, // above the range: clamped
 		{1e12, MaxIlluminance},
 		{math.MaxFloat64, MaxIlluminance},
@@ -194,6 +198,16 @@ func TestLuxValue(t *testing.T) {
 	}
 	if Lux(0) != 0 || Lux(1) != 1 || math.Abs(Lux(10001)-10) > 1e-9 {
 		t.Errorf("Lux: %g %g %g", Lux(0), Lux(1), Lux(10001))
+	}
+}
+
+// Every MeasuredValue 1..0xFFFE survives Lux and back: no value is lost to rounding.
+func TestLuxRoundTripAll(t *testing.T) {
+	for v := uint16(1); v <= MaxIlluminance; v++ {
+		got, err := LuxValue(Lux(v))
+		if err != nil || got != v {
+			t.Fatalf("LuxValue(Lux(%d)) = %d, %v", v, got, err)
+		}
 	}
 }
 
@@ -247,6 +261,9 @@ func TestIlluminanceReports(t *testing.T) {
 	tmp := temp(t, Config{})
 	if err := tmp.ReportLux(10); err == nil {
 		t.Error("ReportLux on a temperature server")
+	}
+	if err := tmp.ReportRaw(10); err == nil || !tmp.MeasuredValue().IsNull() {
+		t.Errorf("ReportRaw on a temperature server: %v, MeasuredValue %v", err, tmp.MeasuredValue())
 	}
 	if _, err := et.Read(tmp, attrLightSensorType); !errors.Is(err, im.UnsupportedAttribute) {
 		t.Errorf("LightSensorType on temperature: %v", err)

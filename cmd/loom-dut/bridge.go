@@ -10,6 +10,7 @@ import (
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
+	"github.com/Domktorymysli/vclu-loom/behaviors/measurement"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
@@ -20,6 +21,9 @@ import (
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	"github.com/Domktorymysli/vclu-loom/node"
 )
+
+// The light sensor's range: 1 lx to 100 klx (MeasuredValue 1 to 50001).
+const luxMin, luxMax = 1, 1e5
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
@@ -165,9 +169,9 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 			})
 		},
 		func() error {
-			return d.add("lux-1", "Light", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+			return d.add("lux-1", "Light sensor", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
 				var err error
-				d.lux, err = devices.NewLightSensor(env, devices.LightSensorConfig{MinLux: 1, MaxLux: 1e5,
+				d.lux, err = devices.NewLightSensor(env, devices.LightSensorConfig{MinLux: luxMin, MaxLux: luxMax,
 					Type: dm.Some(dm.NonNull(il.LightSensorTypePhotodiode))})
 				if err != nil {
 					return nil, err
@@ -341,8 +345,9 @@ func (d *dutBridge) run(c pipeCommand) error {
 			if c.Value == nil {
 				return d.lux.Illuminance.ReportUnknown()
 			}
-			if *c.Value < 0 || *c.Value > 0xFFFE {
-				return fmt.Errorf("value out of 0-65534")
+			hi, _ := measurement.LuxValue(luxMax)
+			if *c.Value < 0 || *c.Value > int32(hi) { // above MaxMeasuredValue the sensor would drop it
+				return fmt.Errorf("value out of 0-%d", hi)
 			}
 			return d.lux.Illuminance.ReportRaw(uint16(*c.Value))
 		}

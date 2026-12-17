@@ -5,15 +5,18 @@ package node_test
 // subscriber seeing lux readings, an unreachable sensor and a restart.
 
 import (
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/measurement"
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	il "github.com/Domktorymysli/vclu-loom/clusters/illuminancemeasurement"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
 	"github.com/Domktorymysli/vclu-loom/exchange"
 	"github.com/Domktorymysli/vclu-loom/message"
+	"github.com/Domktorymysli/vclu-loom/storage"
 	"github.com/Domktorymysli/vclu-loom/tlv"
 )
 
@@ -132,5 +135,45 @@ func TestLightSensorUnreachableAndRestart(t *testing.T) {
 	_ = l.lux.Illuminance.ReportLux(1000)
 	if v := l.read(il.AttributeMeasuredValue); v.Uint != 30001 {
 		t.Errorf("after the first reading: %+v", v)
+	}
+}
+
+// ReportLux from many goroutines against a running loop: every report lands on the
+// loop, the last of some goroutine wins, and nothing races (run with -race).
+func TestLightSensorReportLuxConcurrent(t *testing.T) {
+	n, _ := loopNode(t, storage.NewMemory(), nil)
+	d, err := devices.NewLightSensor(n.Env(1), devices.LightSensorConfig{MinLux: 1, MaxLux: 1e5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Add(d.Endpoint); err != nil {
+		t.Fatal(err)
+	}
+	const workers, each = 8, 200
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range each {
+				if err := d.Illuminance.ReportLux(float64(1 + w*each + i)); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	var got dm.Nullable[int32]
+	done := make(chan struct{})
+	_ = d.Illuminance.Env.Run(func() { got = d.Illuminance.MeasuredValue(); close(done) }) // Run keeps order: after every report
+	<-done
+	lasts := map[int32]bool{}
+	for w := range workers {
+		x, _ := measurement.LuxValue(float64(w*each + each))
+		lasts[int32(x)] = true
+	}
+	if v, ok := got.Get(); !ok || !lasts[v] {
+		t.Errorf("MeasuredValue %v, want the last reading of one goroutine %v", got, lasts)
 	}
 }
