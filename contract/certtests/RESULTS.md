@@ -114,3 +114,8 @@ right after reading FanMode, but our reports went out from a timer after the wri
 most 2 per session in flight, so the last PercentSetting report came after the count. Reports due
 after a request now start before the next request is handled, up to 8 per session (node
 TestFanReportsBeforeNextAnswer); TC_FAN_3_1 then passed 4 runs of 4.
+
+Rerun on 17.12.2026 with the Window Covering (10), Thermostat (11) and Fan (12), after the report
+change above: python 18 pass / 2 fail / 1 not applicable (the same two: TC_DeviceConformance with
+only Operational Credentials 0x0C-0x0E, TC_OO_2_7 KeySetWrite), YAML 25/25 (14 WNCV, TSTAT_2_1,
+FAN_2_2 added); new python TCs TC_TSTAT_2_2, TC_FAN_2_1, 3_1, 3_2, 3_5 pass.
