@@ -83,6 +83,7 @@ type Server struct {
 	ignoreOnOff         bool
 	tr                  transition
 	sent                dm.Optional[uint8] // the last level handed to the output
+	coupled             []func(level uint8)
 }
 
 type transition struct {
@@ -308,8 +309,18 @@ func (s *Server) setLevel(level uint8, force bool) error {
 	}
 	s.sent = dm.Some(level)
 	s.out.Send(level)
+	if s.options&lc.OptionsCoupleColorTempToLevel != 0 {
+		for _, f := range s.coupled {
+			f(level)
+		}
+	}
 	return nil
 }
+
+// OnCoupledLevel adds a listener told about the CurrentLevel changes the cluster makes
+// while Options has CoupleColorTempToLevel (1.6.6.9): Color Control follows them with
+// its color temperature (CHIP updateCoupledColorTemp).
+func (s *Server) OnCoupledLevel(f func(level uint8)) { s.coupled = append(s.coupled, f) }
 
 func (s *Server) reportLevel(force bool) {
 	now := s.Env.Clock.Now()

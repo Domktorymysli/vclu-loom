@@ -12,6 +12,31 @@ import (
 	"github.com/Domktorymysli/vclu-loom/storage"
 )
 
+// CoupleColorTempToLevel (1.6.6.9): with the Options bit, every level the cluster sets
+// (steps of a transition too) reaches the coupled listener; without it, or from Report, none.
+func TestCoupledLevel(t *testing.T) {
+	f := base(t, Config{Lighting: true, InitialLevel: dm.NonNull[uint8](100)})
+	var got []uint8
+	f.s.OnCoupledLevel(func(l uint8) { got = append(got, l) })
+	f.init(120)
+	if len(got) != 0 {
+		t.Fatal("coupled without the option", got)
+	}
+	f.s.SetOptions(lc.OptionsCoupleColorTempToLevel)
+	if err := f.s.MoveToLevel(140, dm.NonNull[uint16](10), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.clk.Advance(time.Second)
+	if len(got) < 2 || got[len(got)-1] != 140 {
+		t.Fatal(got)
+	}
+	n := len(got)
+	_ = f.s.Report(50)
+	if len(got) != n {
+		t.Fatal("Report coupled", got)
+	}
+}
+
 // countingStore counts writes.
 type countingStore struct {
 	*storage.Memory
