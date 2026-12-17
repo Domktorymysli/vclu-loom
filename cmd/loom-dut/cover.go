@@ -25,7 +25,7 @@ func (m *coverMotor) goTo(axis int, p uint16) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.target[axis], m.moving[axis] = p, m.pos[axis] != p
-	m.reportLocked()
+	m.reportLocked(axis)
 	if m.timer == nil {
 		m.timer = time.AfterFunc(100*time.Millisecond, m.tick)
 	}
@@ -41,7 +41,8 @@ func (m *coverMotor) stop() error {
 		m.timer.Stop()
 		m.timer = nil
 	}
-	m.reportLocked()
+	m.reportLocked(0)
+	m.reportLocked(1)
 	return nil
 }
 
@@ -55,7 +56,14 @@ func (m *coverMotor) motion(axis int) windowcovering.Motion {
 	return windowcovering.Closing
 }
 
-func (m *coverMotor) reportLocked() { _ = m.cover.ReportMotion(m.motion(0), m.motion(1)) }
+// reportLocked reports the motion of one axis only, so the other's target stays.
+func (m *coverMotor) reportLocked(axis int) {
+	if axis == 0 {
+		_ = m.cover.ReportLiftMotion(m.motion(0))
+	} else {
+		_ = m.cover.ReportTiltMotion(m.motion(1))
+	}
+}
 
 func (m *coverMotor) tick() {
 	m.mu.Lock()
@@ -79,7 +87,7 @@ func (m *coverMotor) tick() {
 		}
 		if m.pos[a] == m.target[a] {
 			m.moving[a] = false
-			m.reportLocked()
+			m.reportLocked(a)
 		}
 	}
 	if m.moving[0] || m.moving[1] {

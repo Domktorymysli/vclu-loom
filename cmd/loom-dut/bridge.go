@@ -80,6 +80,7 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 		},
 		func() error {
 			m := &coverMotor{logf: logf}
+			var start [2]uint16 // copied before Add: afterwards the motor's state is m.mu's
 			err := d.add("cover-1", "Shutter", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
 				c, err := devices.NewWindowCovering(env, devices.WindowCoveringConfig{Tilt: true,
 					GoToLift: func(p uint16) error { return m.goTo(0, p) },
@@ -91,15 +92,15 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 				m.cover = c.Covering
 				lift, _ := c.Covering.CurrentLift().Get() // the stored position: where the motor stopped
 				tilt, _ := c.Covering.CurrentTilt().Get()
-				m.pos = [2]uint16{lift, tilt}
+				m.pos, start = [2]uint16{lift, tilt}, [2]uint16{lift, tilt}
 				return c.Endpoint, nil
 			})
 			if err != nil {
 				return err
 			}
 			d.cover = m
-			_ = m.cover.ReportLift(m.pos[0]) // the real state right after Add
-			_ = m.cover.ReportTilt(m.pos[1])
+			_ = m.cover.ReportLift(start[0]) // the real state right after Add
+			_ = m.cover.ReportTilt(start[1])
 			return m.cover.ReportMotion(windowcovering.Stopped, windowcovering.Stopped)
 		},
 	}
