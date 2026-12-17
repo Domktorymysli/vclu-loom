@@ -265,3 +265,32 @@ func TestEdgeReportOutsideLimits(t *testing.T) {
 		f.is(tc.AttributeSystemMode, int64(tc.SystemModeHeat))
 	}
 }
+
+// R-LIM with failing outputs: a limit write clamps the setpoint and drives it; when the
+// device refuses it, the revert keeps the setpoint inside the new limits.
+func TestEdgeLimitWriteFailedSetpoint(t *testing.T) {
+	f := heating(t)
+	f.setptErr = errNoAnswer
+	_ = f.s.ReportHeatingSetpoint(2000)
+	wantStatus(t, "min 2200", f.writeInt(tc.AttributeMinHeatSetpointLimit, 2200), im.Success)
+	f.is(tc.AttributeOccupiedHeatingSetpoint, 2200)
+	_ = f.s.ReportHeatingSetpoint(2800)
+	wantStatus(t, "max 2500", f.writeInt(tc.AttributeMaxHeatSetpointLimit, 2500), im.Success)
+	f.is(tc.AttributeOccupiedHeatingSetpoint, 2500)
+	// A lower step from there lowers, never raises.
+	_ = f.s.ReportHeatingSetpoint(2300)
+	if err := f.raiseLower(tc.SetpointRaiseLowerModeHeat, -1); err == nil {
+		t.Fatal("failing output answered SUCCESS")
+	}
+	f.is(tc.AttributeOccupiedHeatingSetpoint, 2300)
+}
+
+// Each absolute limit left 0 takes its own default.
+func TestConfigLimitDefaults(t *testing.T) {
+	f := newFixture(t, Config{AbsMaxHeat: 2500}, nil)
+	f.is(tc.AttributeAbsMinHeatSetpointLimit, DefaultAbsMinHeat)
+	f.is(tc.AttributeAbsMaxHeatSetpointLimit, 2500)
+	f = newFixture(t, Config{AbsMinHeat: 1000}, nil)
+	f.is(tc.AttributeAbsMinHeatSetpointLimit, 1000)
+	f.is(tc.AttributeAbsMaxHeatSetpointLimit, DefaultAbsMaxHeat)
+}

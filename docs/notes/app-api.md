@@ -160,6 +160,8 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   (as connectedhomeip bridge-app).
   Attribute writes (a thermostat's setpoint, limits, SystemMode) are answered at once: the IM
   holds only invoke responses; a failed callback reverts the value. SetpointRaiseLower waits.
+  `Report` what the device shows after the callback returned: a Report made while a value is
+  still on its way shows until the next Report, even when the callback then accepts the value.
 - **Window covering**: a command sets the target and OperationalStatus moves at once; it is
   answered when `GoToLift`/`GoToTilt`/`Stop` returned (an error: FAILURE, the target back to the
   last accepted one). The lift stops when a reported position reaches the target; for a stop

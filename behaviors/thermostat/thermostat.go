@@ -32,7 +32,7 @@ const (
 
 // Config configures the server.
 type Config struct {
-	// AbsMinHeat and AbsMaxHeat bound the heating setpoint; both 0 are 7.00 and 30.00 °C.
+	// AbsMinHeat and AbsMaxHeat bound the heating setpoint; 0 is 7.00 and 30.00 °C respectively.
 	AbsMinHeat, AbsMaxHeat int16
 	// Defaults used when nothing is stored.
 	HeatingSetpoint int16             // 0 is 20.00 °C
@@ -64,8 +64,11 @@ type Server struct {
 
 // New loads the stored values and drives the outputs with them (not on a bridged Env).
 func New(env *endpoint.Env, cfg Config) (*Server, error) {
-	if cfg.AbsMinHeat == 0 && cfg.AbsMaxHeat == 0 {
-		cfg.AbsMinHeat, cfg.AbsMaxHeat = DefaultAbsMinHeat, DefaultAbsMaxHeat
+	if cfg.AbsMinHeat == 0 {
+		cfg.AbsMinHeat = DefaultAbsMinHeat
+	}
+	if cfg.AbsMaxHeat == 0 {
+		cfg.AbsMaxHeat = DefaultAbsMaxHeat
 	}
 	if cfg.AbsMinHeat < MinTemperature || cfg.AbsMinHeat > cfg.AbsMaxHeat {
 		return nil, fmt.Errorf("thermostat: heat limits %d..%d", cfg.AbsMinHeat, cfg.AbsMaxHeat)
@@ -80,7 +83,8 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 		min: cfg.AbsMinHeat, max: cfg.AbsMaxHeat, mode: cfg.SystemMode, cso: tc.ControlSequenceOfOperationHeatingOnly}
 	s.setpoint = clamp(cfg.HeatingSetpoint, s.min, s.max)
 	s.spOut = endpoint.NewOutlet(env, "heating setpoint", cfg.SetHeatingSetpoint)
-	s.spOut.OnRevert(s.setSetpointReported)
+	// A limit written meanwhile may exclude the last confirmed value: clamp it (4.3 user limits).
+	s.spOut.OnRevert(func(v int16) { s.setSetpointReported(clamp(v, s.min, s.max)) })
 	s.modeOut = endpoint.NewOutlet(env, "system mode", cfg.SetSystemMode)
 	s.modeOut.OnRevert(s.setModeReported)
 	s.info = im.ClusterInfo{ID: tc.ID, Revision: tc.Revision, FeatureMap: uint32(tc.FeatureHeating)}

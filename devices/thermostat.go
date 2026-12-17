@@ -19,8 +19,9 @@ type ThermostatConfig struct {
 	SetHeatingSetpoint func(centi int16) error            // the target temperature
 	SetSystemMode      func(mode tc.SystemModeEnum) error // SystemModeOff or SystemModeHeat
 	Identify           func(active bool) error            // nil: nothing to show
-	// Limits of the setpoint; both 0 are 7.00 and 30.00 °C.
-	MinHeat, MaxHeat int16
+	// AbsMinHeatSetpointLimit and AbsMaxHeatSetpointLimit, what the device can do; 0 is 7.00
+	// and 30.00 °C respectively. Controllers may narrow them with Min/MaxHeatSetpointLimit.
+	AbsMinHeat, AbsMaxHeat int16
 	// RunningState serves ThermostatRunningState; report it with Thermostat.ReportHeating.
 	RunningState bool
 	// Defaults when nothing is stored yet.
@@ -44,7 +45,7 @@ func NewThermostat(env *endpoint.Env, cfg ThermostatConfig) (*Thermostat, error)
 	d.Identify = identify.New(env, identify.Config{Type: idc.IdentifyTypeNone, Output: cfg.Identify})
 	d.Groups = groups.New(env, groups.Config{Identifying: d.Identify.Identifying})
 	var err error
-	d.Thermostat, err = thermostat.New(env, thermostat.Config{AbsMinHeat: cfg.MinHeat, AbsMaxHeat: cfg.MaxHeat,
+	d.Thermostat, err = thermostat.New(env, thermostat.Config{AbsMinHeat: cfg.AbsMinHeat, AbsMaxHeat: cfg.AbsMaxHeat,
 		HeatingSetpoint: cfg.HeatingSetpoint, SystemMode: cfg.SystemMode, RunningState: cfg.RunningState,
 		SetHeatingSetpoint: cfg.SetHeatingSetpoint, SetSystemMode: cfg.SetSystemMode})
 	if err != nil {
