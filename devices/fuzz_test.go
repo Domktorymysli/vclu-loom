@@ -41,6 +41,43 @@ func FuzzLight(f *testing.F) {
 	})
 }
 
+// FuzzColorLight sends two arbitrary commands or writes from the network to the servers of
+// an Extended Color Light, letting time pass between them: nothing may panic and the color
+// stays within its attribute ranges (Color Control 3.2.7).
+func FuzzColorLight(f *testing.F) {
+	f.Add(uint8(4), uint8(0x06), []byte{0x15, 0x24, 0x00, 0x64, 0x24, 0x01, 0xC8, 0x24, 0x02, 0x0A, 0x24, 0x03, 0x00, 0x24, 0x04, 0x00, 0x18}, uint8(0x0A), []byte{0x15, 0x25, 0x00, 0xFF, 0xFE, 0x24, 0x01, 0x05, 0x24, 0x02, 0x00, 0x24, 0x03, 0x00, 0x18}, false)
+	f.Add(uint8(4), uint8(0x01), []byte{0x15, 0x24, 0x00, 0x03, 0x24, 0x01, 0xFF, 0x24, 0x02, 0x00, 0x24, 0x03, 0x00, 0x18}, uint8(0x08), []byte{0x15, 0x24, 0x00, 0x7F, 0x34, 0x01, 0x80, 0x24, 0x02, 0x00, 0x24, 0x03, 0x00, 0x18}, false)
+	f.Add(uint8(4), uint8(0x0F), []byte{0x04, 0x01}, uint8(0x4B), []byte{0x15, 0x24, 0x00, 0x01, 0x25, 0x01, 0xFF, 0xFF, 0x24, 0x02, 0x00, 0x24, 0x03, 0x00, 0x24, 0x04, 0x00, 0x24, 0x05, 0x00, 0x18}, true)
+	f.Fuzz(func(t *testing.T, server, id uint8, data []byte, id2 uint8, data2 []byte, write bool) {
+		env, clk, _ := et.Env(nil)
+		l := NewExtendedColorLight(env, ColorLightConfig{})
+		servers := []im.Cluster{l.Identify, l.Groups, l.OnOff, l.Level, l.Color, l.Scenes}
+		c := servers[int(server)%len(servers)]
+		for i, b := range [][]byte{data, data2} {
+			r := tlv.NewReader(b)
+			if r.Next() != nil {
+				continue
+			}
+			cmd := uint32(id)
+			if i == 1 {
+				cmd = uint32(id2)
+			}
+			if write && i == 0 {
+				_ = c.Write(et.Ctx(), cmd, im.Replace, r)
+			} else {
+				_, _ = c.Invoke(et.Ctx(), cmd, r)
+			}
+			clk.Advance(1500 * time.Millisecond)
+		}
+		clk.Advance(time.Hour)
+		col := l.Color.Color()
+		if col.Hue > 254 || col.Saturation > 254 || col.X > 0xFEFF || col.Y > 0xFEFF ||
+			col.Mode == 2 && (col.Mireds < 153 || col.Mireds > 500) || col.Mode > 2 {
+			t.Fatalf("color %+v", col)
+		}
+	})
+}
+
 // FuzzBridgeDevices sends arbitrary writes and commands from the network to every
 // server of the M3 devices, a window covering and a Bridged Device Basic Information
 // server; nothing may panic, a NodeLabel never exceeds 32 bytes and a covering's

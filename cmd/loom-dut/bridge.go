@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
@@ -21,8 +22,8 @@ import (
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
-// simulated motor), 11 (a thermostat) and 12 (a fan); "extra" (a plug) comes and goes with
-// SIGUSR2 or the app pipe.
+// simulated motor), 11 (a thermostat), 12 (a fan) and 13 (an Extended Color Light); "extra"
+// (a plug) comes and goes with SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n      *node.Node
 	br     *bridge.Bridge
@@ -35,6 +36,7 @@ type dutBridge struct {
 	cover  *coverMotor
 	thermo *devices.Thermostat
 	fan    *devices.Fan
+	color  *devices.ColorLight
 	lo     lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
@@ -129,6 +131,18 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 					SetFan: func(v fancontrol.Setting) error { return lo.output(logf, "fan-1: setting", v, false) }})
 				_ = d.fan.FanControl.Report(0) // the fan is off at start (Run keeps the order of Reports)
 				return d.fan.Endpoint, nil
+			})
+		},
+		func() error {
+			return d.add("color-1", "Color light", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				d.color = devices.NewExtendedColorLight(env, devices.ColorLightConfig{
+					SetOn:    func(on bool) error { return lo.output(logf, "color-1: on", on, lo.failOnOff) },
+					SetLevel: func(v uint8) error { return lo.output(logf, "color-1: level", v, lo.failLevel) },
+					SetColor: func(c colorcontrol.Color) error {
+						r, g, b, w := c.RGBW()
+						return lo.output(logf, "color-1: rgbw", [4]uint8{r, g, b, w}, false)
+					}})
+				return d.color.Endpoint, nil
 			})
 		},
 	}
