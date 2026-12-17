@@ -139,7 +139,7 @@ fan := devices.NewFan(env, devices.FanConfig{     // Off/Low/Medium/High; SpeedM
 	SetFan: func(s fancontrol.Setting) error { return clu.Analog("CLU212345678.AOU0001", s.Percent) }, // 0-100, null in Auto
 })
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.AOU0001", Name: "Bathroom fan"}, fan.Endpoint)
-_ = fan.FanControl.Report(40)                    // the setting seen at the device; ReportCurrent(p) while it ramps
+_ = fan.FanControl.Report(40)                    // the setting seen at the device; ReportMode(Auto) for a mode, ReportCurrent(p) while it ramps
 
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")

@@ -339,6 +339,21 @@ func (s *Server) Report(percent uint8) error {
 	})
 }
 
+// ReportMode sets the mode seen at the device, with the setting a FanMode write leads to
+// (Auto: PercentSetting and SpeedSetting null, the currents stay for ReportCurrent); the
+// output is not called. A mode FanModeSequence lacks is an error. Safe from any goroutine.
+func (s *Server) ReportMode(m fc.FanModeEnum) error {
+	if m = s.normalize(m); !s.allowed(m) {
+		return fmt.Errorf("fancontrol: mode %d not in sequence %d", m, s.cfg.Sequence)
+	}
+	return s.Env.Run(func() {
+		set := s.modeSetting(m)
+		s.out.Confirm(set)
+		s.apply(set)
+		s.follow(set)
+	})
+}
+
 // ReportCurrent sets PercentCurrent (and SpeedCurrent, rounded up) to what the fan runs at,
 // e.g. while it ramps or in Auto; the settings stay. Safe from any goroutine.
 func (s *Server) ReportCurrent(percent uint8) error {

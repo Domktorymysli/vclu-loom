@@ -254,3 +254,30 @@ func TestSpeedMaxClamped(t *testing.T) {
 		t.Error("SpeedSetting without MultiSpeed")
 	}
 }
+
+// ReportMode: Auto chosen at the device nulls the settings and leaves the currents to
+// ReportCurrent; a mode outside the sequence is refused; nothing drives the output.
+func TestReportMode(t *testing.T) {
+	f := newFixture(t, Config{Sequence: fc.FanModeSequenceOffLowHighAuto, SpeedMax: 4}, nil)
+	f.env.Post = func(fn func()) { fn() }
+	f.mustWrite(attrPercent, 60)
+	f.outs = nil
+	if err := f.s.ReportMode(fc.FanModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	if f.read(attrFanMode) != int(fc.FanModeAuto) || f.read(attrPercent) != -1 || f.read(attrSpeed) != -1 || f.read(attrPercentCur) != 60 {
+		t.Errorf("Auto: mode %d percent %d speed %d current %d", f.read(attrFanMode), f.read(attrPercent), f.read(attrSpeed), f.read(attrPercentCur))
+	}
+	if err := f.s.ReportMode(fc.FanModeLow); err != nil {
+		t.Fatal(err)
+	}
+	if f.read(attrPercent) != 33 || f.read(attrPercentCur) != 33 || f.read(attrSpeedCur) != 1 {
+		t.Errorf("Low: percent %d currents %d %d", f.read(attrPercent), f.read(attrPercentCur), f.read(attrSpeedCur))
+	}
+	if err := f.s.ReportMode(fc.FanModeMedium); err == nil {
+		t.Error("Medium accepted on Off/Low/High/Auto")
+	}
+	if len(f.outs) != 0 {
+		t.Errorf("ReportMode drove the output: %+v", f.outs)
+	}
+}
