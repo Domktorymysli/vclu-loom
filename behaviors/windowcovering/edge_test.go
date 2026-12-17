@@ -242,9 +242,9 @@ func TestReporting(t *testing.T) {
 	}
 }
 
-// A Report while a command waits for its callback does not lose the command's target, and
-// the callback's failure afterwards reverts to the last accepted target (2000; the lift,
-// reported at 3000 meanwhile, is shown opening back towards it).
+// A Report while a command waits for its callback does not lose the command's target; the
+// callback's failure afterwards shows the lift as the application last reported it: at
+// 3000 (the target), closing (review of PR #5: a revert must not invent a movement).
 func TestReportDuringPendingCommand(t *testing.T) {
 	env, _, _ := et.Env(nil)
 	var pending []func()
@@ -272,7 +272,7 @@ func TestReportDuringPendingCommand(t *testing.T) {
 	}
 	pending[0]() // then the callback fails
 	pending = nil
-	if !is(s.TargetLift(), 2000) || s.OperationalStatus() != op(Opening, Stopped) {
+	if !is(s.TargetLift(), 3000) || s.OperationalStatus() != op(Closing, Stopped) {
 		t.Errorf("after failure: %v 0x%x", s.TargetLift(), s.OperationalStatus())
 	}
 }

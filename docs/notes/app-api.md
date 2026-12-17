@@ -123,8 +123,8 @@ cover, _ := devices.NewWindowCovering(env, devices.WindowCoveringConfig{
 })                                               // Tilt: true adds the slats (GoToTilt)
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.ROL0001", Name: "Living room"}, cover.Endpoint)
 _ = cover.Covering.ReportLift(2500)              // where it is; during a move, as it goes
-_ = cover.Covering.ReportMotion(windowcovering.Closing, windowcovering.Stopped) // lift, tilt; also from a wall switch
-_ = cover.Covering.ReportMotion(windowcovering.Stopped, windowcovering.Stopped) // the target becomes the position
+_ = cover.Covering.ReportLiftMotion(windowcovering.Closing) // also from a wall switch; ReportTiltMotion for the slats
+_ = cover.Covering.ReportLiftMotion(windowcovering.Stopped) // the target becomes the position
 
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")
@@ -152,7 +152,8 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
 - **Window covering**: a command sets the target and OperationalStatus moves at once; it is
   answered when `GoToLift`/`GoToTilt`/`Stop` returned (an error: FAILURE, the target back to the
   last accepted one). The lift stops when a reported position reaches the target; for a stop
-  elsewhere (obstacle, wall switch, coarse positions) report `ReportMotion(Stopped, ...)`.
+  elsewhere (obstacle, wall switch, coarse positions) report `ReportLiftMotion(Stopped)`. Report only the axis whose motion changed. A failed
+  callback shows the axis where it is (target = position) with the motion last reported.
 - **Events**: servers log their events (StateChange, OccupancyChanged, the switch events,
   ReachableChanged) in the node's event log through `endpoint.Env.Events`, which `node.Env` fills.
 - Bridge methods wait for the loop, like `node.Add` (and run at once from a node callback, e.g. to

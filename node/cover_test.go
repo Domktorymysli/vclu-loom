@@ -36,7 +36,7 @@ type motor struct {
 
 func (m *motor) goTo(axis int, p uint16) error {
 	m.target[axis], m.moving[axis] = p, m.pos[axis] != p
-	m.report()
+	m.report(axis)
 	if !m.timer.Active() {
 		m.timer = m.env.AfterFunc(100*time.Millisecond, m.tick)
 	}
@@ -47,7 +47,8 @@ func (m *motor) stop() error {
 	m.stops++
 	m.moving = [2]bool{}
 	m.timer.Stop()
-	m.report()
+	m.report(0)
+	m.report(1)
 	return nil
 }
 
@@ -61,8 +62,13 @@ func (m *motor) motion(axis int) windowcovering.Motion {
 	return windowcovering.Closing
 }
 
-func (m *motor) report() {
-	_ = m.cover.ReportMotion(m.motion(0), m.motion(1))
+// report reports the motion of one axis only, as an application should.
+func (m *motor) report(axis int) {
+	if axis == 0 {
+		_ = m.cover.ReportLiftMotion(m.motion(0))
+	} else {
+		_ = m.cover.ReportTiltMotion(m.motion(1))
+	}
 }
 
 func (m *motor) tick() {
@@ -85,7 +91,7 @@ func (m *motor) tick() {
 		}
 		if m.pos[a] == m.target[a] {
 			m.moving[a] = false
-			m.report()
+			m.report(a)
 		}
 	}
 	if m.moving[0] || m.moving[1] {

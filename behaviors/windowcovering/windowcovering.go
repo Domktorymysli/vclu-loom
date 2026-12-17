@@ -1,7 +1,8 @@
 // Package windowcovering is the Window Covering cluster server (Application Cluster
 // Specification 1.6.1, 5.3) with Lift, Tilt and their PositionAware features, without
 // AbsolutePosition: the Percent100ths positions, OperationalStatus, Mode with
-// ConfigStatus, the motion commands. Behaviour follows connectedhomeip
+// ConfigStatus, the motion commands. Elements and conformance are the 1.4.2 data model
+// (cluster revision 6), as the rest of the repo; behaviour follows connectedhomeip
 // WindowCoveringCluster.cpp (commit 3e201930); matter.js counterpart:
 // behaviors/window-covering. CONFORMANCE.md lists the tests.
 //
@@ -66,6 +67,7 @@ type axis struct {
 	currentAttr, targetAttr    wc.AttributeID
 	percentAttr, actuationAttr wc.AttributeID
 	current, target            dm.Nullable[uint16]
+	reported                   Motion // the application's last word on the motion
 	actuations                 uint16
 	out                        *endpoint.Outlet[dm.Nullable[uint16]]
 }
@@ -83,6 +85,7 @@ type Server struct {
 	mode         wc.ModeBitmap
 	safety       wc.SafetyStatusBitmap
 	stop         *endpoint.Outlet[struct{}]
+	beforeStop   [2]Motion // reported motions when StopMotion was sent: a failed stop restores them
 	modeOut      *endpoint.Outlet[wc.ModeBitmap]
 }
 
@@ -126,6 +129,13 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 		stop = func(struct{}) error { return cfg.Stop() }
 	}
 	s.stop = endpoint.NewOutlet(env, "stop", stop)
+	s.stop.Confirm(struct{}{})
+	s.stop.OnRevert(func(struct{}) { // the motor may still run: show what was reported before the stop
+		s.lift.reported, s.tilt.reported = s.beforeStop[0], s.beforeStop[1]
+		for _, a := range s.axes() {
+			s.revert(a)
+		}
+	})
 	s.modeOut = endpoint.NewOutlet(env, "mode", cfg.Mode)
 
 	s.info = im.ClusterInfo{ID: wc.ID, Revision: wc.Revision, FeatureMap: uint32(f)}
@@ -168,7 +178,7 @@ func (s *Server) axisOutlet(a *axis, name string, fn func(uint16) error) *endpoi
 		out = func(v dm.Nullable[uint16]) error { x, _ := v.Get(); return fn(x) }
 	}
 	o := endpoint.NewOutlet(s.Env, name, out)
-	o.OnRevert(func(v dm.Nullable[uint16]) { s.commandTarget(a, v) }) // the move failed: back to the last accepted target
+	o.OnRevert(func(dm.Nullable[uint16]) { s.revert(a) })
 	return o
 }
 
@@ -345,8 +355,10 @@ func percent(v dm.Nullable[uint16]) dm.Nullable[uint8] {
 	return dm.Null[uint8]()
 }
 
+// setCurrent sets the position of a position-aware axis (without PositionAware the
+// attributes do not exist).
 func (s *Server) setCurrent(a *axis, v dm.Nullable[uint16]) {
-	if v == a.current {
+	if v == a.current || !s.has(a.aware) {
 		return
 	}
 	before := percent(a.current)
@@ -357,6 +369,7 @@ func (s *Server) setCurrent(a *axis, v dm.Nullable[uint16]) {
 	}
 	if s.motion(a) != Stopped && a.current == a.target {
 		s.setMotion(a, Stopped)
+		a.reported = Stopped // arrived
 	}
 	b := []byte{0xFF, 0xFF}
 	if x, ok := v.Get(); ok {
@@ -386,7 +399,7 @@ func (s *Server) setMotion(a *axis, m Motion) {
 }
 
 func (s *Server) setTarget(a *axis, v dm.Nullable[uint16]) {
-	if v != a.target {
+	if v != a.target && s.has(a.aware) {
 		a.target = v
 		s.Notify(uint32(a.targetAttr), false)
 	}
@@ -409,7 +422,8 @@ func (s *Server) commandTarget(a *axis, v dm.Nullable[uint16]) {
 
 // ReportLift sets the lift position the application observed (0 open, 10000 closed);
 // safe from any goroutine. When the lift is not moving afterwards (it reached the
-// target, or ReportMotion said Stopped) the target follows it.
+// target, or the application reported it stopped) the target follows it. Ignored
+// without PositionAwareLift.
 func (s *Server) ReportLift(pos uint16) error { return s.report(&s.lift, pos) }
 
 // ReportTilt is ReportLift for the tilt.
@@ -420,57 +434,70 @@ func (s *Server) report(a *axis, pos uint16) error {
 		return fmt.Errorf("windowcovering: position %d over %d", pos, Closed)
 	}
 	return s.Env.Run(func() {
-		if !s.has(a.feature) {
+		if !s.has(a.aware) {
 			return
 		}
 		s.setCurrent(a, dm.NonNull(pos))
-		if s.motion(a) == Stopped {
+		if s.motion(a) == Stopped && !a.out.Pending() {
 			s.settle(a)
 		}
 	})
 }
 
 // settle makes the target the current position of an axis at rest.
-func (s *Server) settle(a *axis) {
-	if s.has(a.aware) {
-		s.setTarget(a, a.current)
-	}
-	a.out.Confirm(a.current)
+func (s *Server) settle(a *axis) { s.setTarget(a, a.current) }
+
+// revert shows an axis whose command failed as the application last reported it: the
+// target is the current position, the motion the last reported one (Stopped by default).
+func (s *Server) revert(a *axis) {
+	s.settle(a)
+	s.setMotion(a, a.reported)
 }
 
-// ReportMotion sets what the motors do, as the application sees it (a wall switch
-// counts); safe from any goroutine. Stopped makes the target the current position;
+// ReportLiftMotion sets what the lift motor does, as the application sees it (a wall
+// switch counts); safe from any goroutine. Stopped makes the target the current position;
 // Opening or Closing without a command towards it sets the target to the end it moves to.
-// The tilt is ignored without the Tilt feature.
+// While a lift command waits for GoToLift the report only takes effect after it (a
+// stale report must not replace the command's target).
+func (s *Server) ReportLiftMotion(m Motion) error { return s.reportMotion(&s.lift, m) }
+
+// ReportTiltMotion is ReportLiftMotion for the tilt.
+func (s *Server) ReportTiltMotion(m Motion) error { return s.reportMotion(&s.tilt, m) }
+
+// ReportMotion is ReportLiftMotion and ReportTiltMotion together; the tilt is ignored
+// without the Tilt feature.
 func (s *Server) ReportMotion(lift, tilt Motion) error {
-	if lift > Closing || tilt > Closing {
-		return fmt.Errorf("windowcovering: motion %d/%d", lift, tilt)
+	if err := s.reportMotion(&s.lift, lift); err != nil {
+		return err
+	}
+	return s.reportMotion(&s.tilt, tilt)
+}
+
+func (s *Server) reportMotion(a *axis, m Motion) error {
+	if m > Closing {
+		return fmt.Errorf("windowcovering: motion %d", m)
 	}
 	return s.Env.Run(func() {
-		for _, x := range []struct {
-			a *axis
-			m Motion
-		}{{&s.lift, lift}, {&s.tilt, tilt}} {
-			if !s.has(x.a.feature) {
-				continue
-			}
-			s.setMotion(x.a, x.m)
-			if x.m == Stopped {
-				s.settle(x.a)
-				s.Flush()
-				continue
-			}
-			if !s.has(x.a.aware) {
-				continue
-			}
-			t, tok := x.a.target.Get()
-			c, cok := x.a.current.Get()
-			switch {
-			case x.m == Opening && (!tok || cok && t >= c && t != Open):
-				s.setTarget(x.a, dm.NonNull(Open))
-			case x.m == Closing && (!tok || cok && t <= c && t != Closed):
-				s.setTarget(x.a, dm.NonNull(Closed))
-			}
+		if !s.has(a.feature) {
+			return
+		}
+		a.reported = m
+		if a.out.Pending() {
+			return
+		}
+		s.setMotion(a, m)
+		if m == Stopped {
+			s.settle(a)
+			s.Flush()
+			return
+		}
+		t, tok := a.target.Get()
+		c, cok := a.current.Get()
+		switch {
+		case m == Opening && (!tok || cok && t >= c && t != Open):
+			s.setTarget(a, dm.NonNull(Open))
+		case m == Closing && (!tok || cok && t <= c && t != Closed):
+			s.setTarget(a, dm.NonNull(Closed))
 		}
 	})
 }
@@ -551,14 +578,12 @@ func (s *Server) invoke(cmd uint32, r *tlv.Reader) error {
 		if err := s.locked(); err != nil {
 			return err
 		}
+		s.beforeStop = [2]Motion{s.lift.reported, s.tilt.reported}
 		s.stop.Send(struct{}{})
 		for _, a := range s.axes() {
-			if s.has(a.aware) {
-				s.commandTarget(a, a.current)
-			} else {
-				s.setMotion(a, Stopped) // no target to reach: stopped now (matter.js handleStopMovement)
-			}
-			a.out.Confirm(a.current) // a move that fails now does not restart the old one
+			s.settle(a)
+			s.setMotion(a, Stopped) // also without PositionAware (matter.js handleStopMovement)
+			a.reported = Stopped
 		}
 		return nil
 	case wc.CommandGoToLiftPercentage:

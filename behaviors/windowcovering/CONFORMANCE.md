@@ -1,10 +1,12 @@
 # behaviors/windowcovering conformance
 
 Source: Application Cluster Specification 1.6.1, 5.3 Window Covering, and Device Library, Window
-Covering device type (the PDF text is not in the repo). Conformance, qualities and access come from
-`data_model/1.4.2/clusters/WindowCovering.xml` (cluster revision 6) and
-`device_types/WindowCovering.xml` (revision 4); behaviour follows connectedhomeip
-`WindowCoveringCluster.cpp` at commit `3e201930`. Section numbers follow the 1.4+ layout (5.3.4
+Covering device type (the PDF text is not in the repo; behaviour follows connectedhomeip
+`WindowCoveringCluster.cpp` at commit `3e201930`, data model from
+`data_model/1.4.2/clusters/WindowCovering.xml` and `device_types/WindowCovering.xml`, as the other
+behaviors). What is implemented is the 1.4.2 data model: cluster revision 6, device type revision 4.
+Cluster revisions 7 and 8 (1.6.1) remove AbsolutePosition and the P quality; neither changes what
+is served here. Section numbers follow the 1.4+ layout (5.3.4
 Features, 5.3.5 Data Types, 5.3.6 Attributes, 5.3.7 Commands); the requirements below are
 written in our words and cite the attribute or command by name.
 
@@ -49,7 +51,7 @@ the endpoint number and the stored position (shown until the application reports
 | UpOrOpen/DownOrClose set the PA targets to 0/10000 and move every axis | 5.3.7 | yes | TestCHIPUpOrOpenDownOrClose, YAML 3_1/3_2 |
 | StopMotion stops, targets become the current positions | 5.3.7 | yes | TestStopMidMove, YAML 3_3 |
 | OperationalStatus: per-axis 2-bit fields (stopped, opening, closing), global field = lift's when it moves, else tilt's | 5.3.5 OperationalStatusBitmap, 5.3.6 | yes | TestSingleAxisConfigs, TestStopMidMove, YAML 3_1/3_2 anyOf |
-| Moving while target ≠ current, stopped when the position reaches the target | 5.3.6 | yes (CHIP rule), plus ReportMotion from the application | TestCommandMotionAndArrival |
+| Moving while target ≠ current, stopped when the position reaches the target | 5.3.6 | yes (CHIP rule), plus ReportLiftMotion/ReportTiltMotion from the application | TestCommandMotionAndArrival |
 | ConfigStatus: Operational unless Maintenance or Calibration, LiftMovementReversed follows Mode, PositionAware bits follow the features | 5.3.6 | yes, derived and persisted | TestCHIPStartupDerivesConfigStatus, TestModeAndConfigStatus |
 | Mode writable (Manage), bits above 3 CONSTRAINT_ERROR; Maintenance wins over Calibration | 5.3.6 Mode | yes (CHIP) | TestCHIPWriteModeConstraint, TestModeAndConfigStatus |
 | Commands in maintenance BUSY, in calibration FAILURE | 5.3.6 Mode, 5.3.7 | yes, every motion command | TestCHIPMotionLock, TestModeAndConfigStatus, YAML 2_3 |
@@ -61,11 +63,12 @@ the endpoint number and the stored position (shown until the application reports
 
 | Where | CHIP | Us | Why |
 |---|---|---|---|
-| Command response | SUCCESS; a failed HandleMovement is logged only | after the motor callbacks returned; an error answers FAILURE and the target goes back to the last accepted one (or the position where it stopped) | decisions of 14.12.2026 (docs/notes/app-api.md) |
-| StopMotion | the delegate answers at once; CHIP_ERROR_IN_PROGRESS keeps the target | the target becomes the current position at once; a covering still coasting reports Closing/Opening and positions, and `ReportMotion(Stopped)` sets the target where it stopped | the callback runs outside the loop (architecture decision 1) |
+| Command response | SUCCESS; a failed HandleMovement is logged only | after the motor callbacks returned; an error answers FAILURE and the axis shows what the application last reported: target = current position, motion as last reported (Stopped by default); a failed StopMotion shows the motion reported before it | decisions of 14.12.2026 (docs/notes/app-api.md) |
+| StopMotion | the delegate answers at once; CHIP_ERROR_IN_PROGRESS keeps the target | the target becomes the current position at once; a covering still coasting reports Closing/Opening and positions, and `ReportLiftMotion(Stopped)` sets the target where it stopped | the callback runs outside the loop (architecture decision 1) |
 | StopMotion without PA | OperationalStatus untouched | the axis shows stopped (as matter.js) | nothing else would clear a reported motion |
 | Targets at start | null | the stored current positions (as matter.js) | a covering at rest is where it is |
-| Motion | OperationalStatus only from target and current | also `ReportMotion` from the application: a covering moved at the wall moves towards the end it goes to | bridged coverings (vclu) are moved outside Matter |
+| Motion | OperationalStatus only from target and current | also per-axis motion reports from the application: a covering moved at the wall moves towards the end it goes to; while a command of that axis waits for its callback, motion reports are recorded but not applied (a stale Stopped must not erase the command's target) | bridged coverings (vclu) are moved outside Matter |
+| Without PositionAware | position kept and stored internally | no position, target, persistence or notification (the attributes do not exist); a failed move only restores the motion | review of PR #5 |
 | Positions while moving | stored at every change | written at most once per `endpoint.SaveDelay`, at once when stopped | flash wear |
 
 ## Other implementations (read, no code copied)
