@@ -161,6 +161,11 @@ h, s, l := colorcontrol.FromRGB(255, 120, 0)     // what the module shows
 _ = led.Color.ReportHueSat(h, s)                 // also ReportXY, ReportColorTemperature
 _ = led.Level.Report(l)
 
+env, _ = br.Env("CLU212345678.ANA0002")
+lux, _ := devices.NewLightSensor(env, devices.LightSensorConfig{MinLux: 1, MaxLux: 1e5}) // or raw Min/Max
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.ANA0002", Name: "Terrace"}, lux.Endpoint)
+_ = lux.Illuminance.ReportLux(320)               // 10000*log10(lx)+1; 0 below 1 lx or the sensor's minimum
+
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")
 _ = br.SetReachable("CLU212345678.ANA0001", false) // the CLU does not answer

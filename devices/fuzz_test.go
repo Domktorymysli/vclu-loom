@@ -97,6 +97,10 @@ func FuzzBridgeDevices(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		lux, err := NewLightSensor(env, LightSensorConfig{MinLux: 1, MaxLux: 1e5})
+		if err != nil {
+			t.Fatal(err)
+		}
 		info, err := bridgedinfo.New(env, bridgedinfo.Config{UniqueID: "u"})
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +108,7 @@ func FuzzBridgeDevices(f *testing.F) {
 		var servers []im.Cluster
 		for _, e := range []*endpoint.Endpoint{temp.Endpoint, hum.Endpoint, sw.Endpoint,
 			NewContactSensor(env, SensorConfig{}).Endpoint, NewOccupancySensor(env, SensorConfig{}).Endpoint,
-			NewOnOffPlugInUnit(env, OnOffConfig{}).Endpoint, cover.Endpoint} {
+			NewOnOffPlugInUnit(env, OnOffConfig{}).Endpoint, cover.Endpoint, lux.Endpoint} {
 			servers = append(servers, e.Clusters()...)
 		}
 		servers = append(servers, info)

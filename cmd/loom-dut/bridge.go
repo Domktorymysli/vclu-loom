@@ -10,9 +10,11 @@ import (
 
 	"github.com/Domktorymysli/vclu-loom/behaviors/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/behaviors/fancontrol"
+	"github.com/Domktorymysli/vclu-loom/behaviors/measurement"
 	"github.com/Domktorymysli/vclu-loom/behaviors/windowcovering"
 	"github.com/Domktorymysli/vclu-loom/bridge"
 	fc "github.com/Domktorymysli/vclu-loom/clusters/fancontrol"
+	il "github.com/Domktorymysli/vclu-loom/clusters/illuminancemeasurement"
 	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/dm"
@@ -20,11 +22,14 @@ import (
 	"github.com/Domktorymysli/vclu-loom/node"
 )
 
+// The light sensor's range: 1 lx to 100 klx (MeasuredValue 1 to 50001).
+const luxMin, luxMax = 1, 1e5
+
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
-// simulated motor), 11 (a thermostat), 12 (a fan), 13 (an Extended Color Light) and 14 (an
-// air conditioner: a thermostat with cooling and Auto); "extra" (a plug) comes and goes with
-// SIGUSR2 or the app pipe.
+// simulated motor), 11 (a thermostat), 12 (a fan), 13 (an Extended Color Light), 14 (an
+// air conditioner: a thermostat with cooling and Auto) and 15 (a light sensor); "extra" (a
+// plug) comes and goes with SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n      *node.Node
 	br     *bridge.Bridge
@@ -39,6 +44,7 @@ type dutBridge struct {
 	fan    *devices.Fan
 	color  *devices.ColorLight
 	ac     *devices.Thermostat
+	lux    *devices.LightSensor
 	lo     lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
@@ -162,6 +168,18 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 				return d.ac.Endpoint, nil
 			})
 		},
+		func() error {
+			return d.add("lux-1", "Light sensor", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				var err error
+				d.lux, err = devices.NewLightSensor(env, devices.LightSensorConfig{MinLux: luxMin, MaxLux: luxMax,
+					Type: dm.Some(dm.NonNull(il.LightSensorTypePhotodiode))})
+				if err != nil {
+					return nil, err
+				}
+				_ = d.lux.Illuminance.ReportLux(320) // a first reading
+				return d.lux.Endpoint, nil
+			})
+		},
 	}
 	for _, s := range steps {
 		if err := s(); err != nil {
@@ -254,7 +272,7 @@ type pipeCommand struct {
 	MultiPressReleasedTimeMillis int
 	LongPressDelayMillis         int
 	LongPressDurationMillis      int
-	// ours: AddPlug, Remove, Rename, SetReachable, SetMeasuredValue, SetFanPercent (Value, the fan's knob)
+	// ours: AddPlug, Remove, Rename, SetReachable, SetMeasuredValue (also thermostat-1, lux-1 raw), SetFanPercent (Value, the fan's knob)
 	UniqueID  string
 	Label     string
 	Reachable *bool
@@ -322,6 +340,16 @@ func (d *dutBridge) run(c pipeCommand) error {
 				return th.Thermostat.ReportLocalTemperatureUnknown()
 			}
 			return th.Thermostat.ReportLocalTemperature(int16(*c.Value))
+		}
+		if c.UniqueID == "lux-1" { // raw MeasuredValue, 10000*log10(lx)+1
+			if c.Value == nil {
+				return d.lux.Illuminance.ReportUnknown()
+			}
+			hi, _ := measurement.LuxValue(luxMax)
+			if *c.Value < 0 || *c.Value > int32(hi) { // above MaxMeasuredValue the sensor would drop it
+				return fmt.Errorf("value out of 0-%d", hi)
+			}
+			return d.lux.Illuminance.ReportRaw(uint16(*c.Value))
 		}
 		m := d.meas[c.UniqueID]
 		if m == nil {

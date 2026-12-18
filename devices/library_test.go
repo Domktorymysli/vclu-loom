@@ -63,6 +63,7 @@ func TestDeviceLibrary(t *testing.T) {
 	sw, _ := NewGenericSwitch(env(), SensorConfig{})
 	cover, _ := NewWindowCovering(env(), coverConfig(false))
 	th, _ := NewThermostat(env(), ThermostatConfig{})
+	lux, _ := NewLightSensor(env(), LightSensorConfig{})
 	for file, e := range map[string]*endpoint.Endpoint{
 		"OnOffLight.xml":         NewOnOffLight(env(), OnOffConfig{}).Endpoint,
 		"DimmableLight.xml":      NewDimmableLight(env(), LightConfig{}).Endpoint,
@@ -76,6 +77,7 @@ func TestDeviceLibrary(t *testing.T) {
 		"Thermostat.xml":         th.Endpoint,
 		"Fan.xml":                NewFan(env(), FanConfig{}).Endpoint,
 		"ExtendedColorLight.xml": NewExtendedColorLight(env(), ColorLightConfig{}).Endpoint,
+		"LightSensor.xml":        lux.Endpoint,
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {

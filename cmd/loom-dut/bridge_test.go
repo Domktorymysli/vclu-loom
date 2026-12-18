@@ -148,3 +148,50 @@ func TestBridgeAirConditioner(t *testing.T) {
 		t.Errorf("ac-1 on endpoint %d, the color light on %d", d.ac.ID, d.color.ID)
 	}
 }
+
+// The light sensor is on the bridge with a first reading, and the app pipe's
+// SetMeasuredValue for lux-1 reports a raw MeasuredValue.
+func TestBridgeLightSensor(t *testing.T) {
+	loop := make(chan func(), 64)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case f := <-loop:
+				f()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	n, err := node.New(node.Config{Store: storage.NewMemory(), Clock: clock.Real(), Post: func(f func()) { loop <- f },
+		Passcode: 20202021, Discriminator: 3840, BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDUTBridge(n, func(string, ...any) {}, lightOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.lux.HasDeviceType(devices.TypeLightSensor.ID) || !slices.Contains(d.br.Devices(), "lux-1") {
+		t.Fatal("no light sensor on the bridge")
+	}
+	for _, bad := range []int32{-1, 50002, 0xFFFE, 0xFFFF} { // above MaxMeasuredValue 50001: an error, not a silent drop
+		if err := d.run(pipeCommand{Name: "SetMeasuredValue", UniqueID: "lux-1", Value: &bad}); err == nil {
+			t.Errorf("%d accepted", bad)
+		}
+	}
+	v := int32(40001)
+	if err := d.run(pipeCommand{Name: "SetMeasuredValue", UniqueID: "lux-1", Value: &v}); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan int32)
+	for range 100000 { // Report runs on the loop after the hand-off
+		loop <- func() { x, _ := d.lux.Illuminance.MeasuredValue().Get(); got <- x }
+		if <-got == 40001 {
+			return
+		}
+	}
+	t.Fatal("MeasuredValue never 40001")
+}
