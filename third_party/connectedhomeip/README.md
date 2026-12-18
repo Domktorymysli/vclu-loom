@@ -133,8 +133,8 @@ switch-server/tests/TestSwitchCluster}.cpp`,
 `ThermostatTestCommon.h`. `cert-yaml/` holds the
 certification test plans `src/app/tests/suites/certification/Test_TC_{OO,LVL,I,G,S,DESC}_*.yaml`,
 `Test_TC_WNCV_{2,3,4}_*.yaml` (the server ones) and `Test_TC_TSTAT_2_1.yaml` of the same commit;
-`cert-python/` holds the python test `src/python_testing/TC_TSTAT_2_2.py` and its model
-`support_modules/tstat_utils.py`. The behaviors (`behaviors/onoff`, ...) port their cases by hand
+`cert-python/` holds the python tests `src/python_testing/TC_TSTAT_2_2.py` and `TC_TSTAT_2_3.py`
+and their model `support_modules/tstat_utils.py`. The behaviors (`behaviors/onoff`, ...) port their cases by hand
 and cite file and line. Not used by the build.
 
 Fan Control: `src/app/clusters/fan-control-server/tests/TestFanControlCluster.cpp` in

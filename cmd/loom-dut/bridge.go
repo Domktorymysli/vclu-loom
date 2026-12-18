@@ -22,8 +22,9 @@ import (
 
 // dutBridge is -bridge: an Aggregator with one device of each kind vclu exposes.
 // On a fresh store they get endpoints 2 (plug) to 9 (button), 10 (a window covering with a
-// simulated motor), 11 (a thermostat), 12 (a fan) and 13 (an Extended Color Light); "extra"
-// (a plug) comes and goes with SIGUSR2 or the app pipe.
+// simulated motor), 11 (a thermostat), 12 (a fan), 13 (an Extended Color Light) and 14 (an
+// air conditioner: a thermostat with cooling and Auto); "extra" (a plug) comes and goes with
+// SIGUSR2 or the app pipe.
 type dutBridge struct {
 	n      *node.Node
 	br     *bridge.Bridge
@@ -37,6 +38,7 @@ type dutBridge struct {
 	thermo *devices.Thermostat
 	fan    *devices.Fan
 	color  *devices.ColorLight
+	ac     *devices.Thermostat
 	lo     lightOpts // -delay and -fail-onoff for the plugs and lights
 	// ops serializes what changes the set (signals, app pipe): plugs and the bridge's set
 	// are read and changed by more than one goroutine.
@@ -143,6 +145,21 @@ func newDUTBridge(n *node.Node, logf func(string, ...any), lo lightOpts) (*dutBr
 						return lo.output(logf, "color-1: rgbw", [4]uint8{r, g, b, w}, false)
 					}})
 				return d.color.Endpoint, nil
+			})
+		},
+		func() error {
+			return d.add("ac-1", "Air conditioner", func(env *endpoint.Env) (*endpoint.Endpoint, error) {
+				var err error
+				d.ac, err = devices.NewThermostat(env, devices.ThermostatConfig{Auto: true, FanOnly: true, Dry: true, RunningState: true,
+					SetHeatingSetpoint: func(v int16) error { return lo.output(logf, "ac-1: heating setpoint", v, false) },
+					SetCoolingSetpoint: func(v int16) error { return lo.output(logf, "ac-1: cooling setpoint", v, false) },
+					SetSystemMode:      func(m tc.SystemModeEnum) error { return lo.output(logf, "ac-1: mode", m, false) }})
+				if err != nil {
+					return nil, err
+				}
+				th := d.ac.Thermostat
+				go func() { _ = th.ReportLocalTemperature(2450) }()
+				return d.ac.Endpoint, nil
 			})
 		},
 	}
@@ -300,11 +317,11 @@ func (d *dutBridge) run(c pipeCommand) error {
 		}
 		return d.br.SetReachable(c.UniqueID, *c.Reachable)
 	case "SetMeasuredValue":
-		if c.UniqueID == "thermostat-1" { // its LocalTemperature
+		if th := map[string]*devices.Thermostat{"thermostat-1": d.thermo, "ac-1": d.ac}[c.UniqueID]; th != nil { // its LocalTemperature
 			if c.Value == nil {
-				return d.thermo.Thermostat.ReportLocalTemperatureUnknown()
+				return th.Thermostat.ReportLocalTemperatureUnknown()
 			}
-			return d.thermo.Thermostat.ReportLocalTemperature(int16(*c.Value))
+			return th.Thermostat.ReportLocalTemperature(int16(*c.Value))
 		}
 		m := d.meas[c.UniqueID]
 		if m == nil {

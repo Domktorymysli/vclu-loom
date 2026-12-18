@@ -134,6 +134,15 @@ th, _ := devices.NewThermostat(env, devices.ThermostatConfig{    // heating; 0.0
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.THE0001", Name: "Living room"}, th.Endpoint)
 _ = th.Thermostat.ReportLocalTemperature(2134)   // also ReportHeatingSetpoint, ReportSystemMode, ReportHeating
 
+env, _ = br.Env("CLU212345678.AC0001")           // an air conditioner with one target temperature
+ac, _ := devices.NewThermostat(env, devices.ThermostatConfig{Cooling: true, FanOnly: true, Dry: true,
+	SetHeatingSetpoint: func(c int16) error { return clu.Target("CLU212345678.AC0001", "heat", c) }, // used in Heat
+	SetCoolingSetpoint: func(c int16) error { return clu.Target("CLU212345678.AC0001", "cool", c) }, // used in Cool
+	SetSystemMode:      func(m thermostat.SystemModeEnum) error { return clu.Mode("CLU212345678.AC0001", m) },
+})                                               // CoolingOnly if it cannot heat; no Auto (below)
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.AC0001", Name: "Bedroom AC"}, ac.Endpoint)
+_ = ac.Thermostat.ReportCoolingSetpoint(2400)    // also ReportCooling, ReportRunningState
+
 env, _ = br.Env("CLU212345678.AOU0001")
 fan := devices.NewFan(env, devices.FanConfig{     // Off/Low/Medium/High; SpeedMax, Step, Auto optional
 	SetFan: func(s fancontrol.Setting) error { return clu.Analog("CLU212345678.AOU0001", s.Percent) }, // 0-100, null in Auto
@@ -184,6 +193,13 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   holds only invoke responses; a failed callback reverts the value. SetpointRaiseLower waits.
   `Report` what the device shows after the callback returned: a Report made while a value is
   still on its way shows until the next Report, even when the callback then accepts the value.
+  A thermostat with heating and cooling has two setpoints; the device applies the one of its
+  mode. `Auto` keeps them a deadband apart (2.0 °C): a setpoint written (or reported) closer
+  moves the other one, which goes to its own callback (CHIP Setpoints::Fix); a failed callback
+  only reverts its own setpoint. Use Auto only for a device with separate heating and cooling
+  targets: on one target the two callbacks overwrite each other.
+  `AbsMinHeat`/`AbsMaxHeat`/`AbsMinCool`/`AbsMaxCool` are the absolute limits; each 0 takes
+  its own default.
 - **Color light**: `SetColor` gets the color in its mode at full brightness (the level scales it);
   `Color.RGB`/`RGBW` give the channels. A transition hands over a value per 100 ms tick (the
   Driver keeps the latest) and is answered at its start; a jump (TransitionTime 0) is answered

@@ -27,13 +27,20 @@ type thermoRig struct {
 	br       *bridge.Bridge
 	th       *devices.Thermostat
 	setpts   []int16
+	coolpts  []int16
 	modes    []tc.SystemModeEnum
 	setptErr error
+	coolErr  error
 	modeErr  error
 }
 
 // newThermoRig builds the node; its setup runs again at each restart (rig.start).
 func newThermoRig(t *testing.T) *thermoRig {
+	return newThermoRigWith(t, devices.ThermostatConfig{RunningState: true})
+}
+
+// newThermoRigWith builds the node with a thermostat of cfg (callbacks set here).
+func newThermoRigWith(t *testing.T, cfg devices.ThermostatConfig) *thermoRig {
 	r := &thermoRig{slowRig: &slowRig{lightRig: &lightRig{}}}
 	l := r.lightRig
 	l.rig = newRigWith(t, func(n *node.Node) {
@@ -47,9 +54,10 @@ func newThermoRig(t *testing.T) *thermoRig {
 		}
 		env.Go = func(f func()) { r.work = append(r.work, f) }
 		env.Post = inline
-		r.th, err = devices.NewThermostat(env, devices.ThermostatConfig{RunningState: true,
-			SetHeatingSetpoint: func(v int16) error { r.setpts = append(r.setpts, v); return r.setptErr },
-			SetSystemMode:      func(m tc.SystemModeEnum) error { r.modes = append(r.modes, m); return r.modeErr }})
+		cfg.SetHeatingSetpoint = func(v int16) error { r.setpts = append(r.setpts, v); return r.setptErr }
+		cfg.SetCoolingSetpoint = func(v int16) error { r.coolpts = append(r.coolpts, v); return r.coolErr }
+		cfg.SetSystemMode = func(m tc.SystemModeEnum) error { r.modes = append(r.modes, m); return r.modeErr }
+		r.th, err = devices.NewThermostat(env, cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

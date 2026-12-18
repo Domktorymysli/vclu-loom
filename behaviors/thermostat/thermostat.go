@@ -1,11 +1,12 @@
 // Package thermostat is the Thermostat cluster server (Application Cluster Specification
-// 1.4.2, 4.3) for a heating-only thermostat: the HEAT feature with LocalTemperature,
-// OccupiedHeatingSetpoint, the absolute and user heat setpoint limits,
-// ControlSequenceOfOperation, SystemMode Off and Heat, SetpointRaiseLower and, when
-// configured, ThermostatRunningState. Setpoint and limit rules follow connectedhomeip
-// Setpoints.cpp, ThermostatClusterHeatingSetpoints.cpp, ThermostatClusterSetpointsBase.cpp
-// and ThermostatClusterWrite.cpp (commit 3e201930); matter.js counterpart:
-// behaviors/thermostat. CONFORMANCE.md lists the tests.
+// 1.4.2, 4.3) for heating, cooling or both: the HEAT, COOL and AUTO features with
+// LocalTemperature, the occupied setpoints, the absolute and user setpoint limits,
+// MinSetpointDeadBand, ControlSequenceOfOperation, SystemMode (Off, Heat, Cool, Auto,
+// optionally FanOnly and Dry), SetpointRaiseLower and, when configured,
+// ThermostatRunningState. Setpoint, limit and deadband rules follow connectedhomeip
+// Setpoints.cpp, ThermostatClusterHeatingSetpoints.cpp, ThermostatClusterCoolingSetpoints.cpp,
+// ThermostatClusterSetpointsBase.cpp and ThermostatClusterWrite.cpp (commit 3e201930);
+// matter.js counterpart: behaviors/thermostat. CONFORMANCE.md lists the tests.
 //
 // The API is provisional (docs/notes/app-api.md). Methods run on the node loop unless
 // their comment says otherwise.
@@ -22,26 +23,44 @@ import (
 	"github.com/Domktorymysli/vclu-loom/tlv"
 )
 
-// Defaults and bounds in 0.01 °C (data model "temperature"; defaults of Thermostat.xml).
+// Defaults and bounds in 0.01 °C (data model "temperature"; defaults of Thermostat.xml);
+// DefaultDeadBand in 0.1 °C, as MinSetpointDeadBand.
 const (
 	MinTemperature      = -27315 // absolute zero
 	DefaultAbsMinHeat   = 700
 	DefaultAbsMaxHeat   = 3000
 	DefaultHeatSetpoint = 2000
+	DefaultAbsMinCool   = 1600
+	DefaultAbsMaxCool   = 3200
+	DefaultCoolSetpoint = 2600
+	DefaultDeadBand     = 20
 )
+
+// Features this server implements.
+const supported = tc.FeatureHeating | tc.FeatureCooling | tc.FeatureAutoMode
 
 // Config configures the server.
 type Config struct {
-	// AbsMinHeat and AbsMaxHeat bound the heating setpoint; 0 is 7.00 and 30.00 °C respectively.
+	// Features: FeatureHeating, FeatureCooling, FeatureAutoMode (needs both); 0 is heating only.
+	Features tc.Feature
+	// AbsMinHeat and AbsMaxHeat bound the heating setpoint; both 0 are 7.00 and 30.00 °C.
 	AbsMinHeat, AbsMaxHeat int16
+	// AbsMinCool and AbsMaxCool bound the cooling setpoint; both 0 are 16.00 and 32.00 °C.
+	AbsMinCool, AbsMaxCool int16
+	// DeadBand is MinSetpointDeadBand with AUTO, in 0.1 °C (0..127); 0 is 2.0 °C.
+	DeadBand int8
 	// Defaults used when nothing is stored.
 	HeatingSetpoint int16             // 0 is 20.00 °C
-	SystemMode      tc.SystemModeEnum // Off or Heat
-	// RunningState serves ThermostatRunningState (heating on or off, reported by the application).
+	CoolingSetpoint int16             // 0 is 26.00 °C
+	SystemMode      tc.SystemModeEnum // a mode the features allow
+	// FanOnly and Dry add those SystemModes (an air conditioner's fan and dry programs).
+	FanOnly, Dry bool
+	// RunningState serves ThermostatRunningState (relays on or off, reported by the application).
 	RunningState bool
 	// Outputs get every new value, also the stored ones at start (not on a bridged Env),
 	// outside the loop.
 	SetHeatingSetpoint func(centi int16) error
+	SetCoolingSetpoint func(centi int16) error
 	SetSystemMode      func(mode tc.SystemModeEnum) error
 }
 
@@ -50,44 +69,85 @@ type Server struct {
 	endpoint.Base
 	cfg     Config
 	info    im.ClusterInfo
-	spOut   *endpoint.Outlet[int16]
+	heatOut *endpoint.Outlet[int16]
+	coolOut *endpoint.Outlet[int16]
 	modeOut *endpoint.Outlet[tc.SystemModeEnum]
 
-	local          dm.Nullable[int16]
-	absMin, absMax int16
-	min, max       int16
-	setpoint       int16
-	mode           tc.SystemModeEnum
-	cso            tc.ControlSequenceOfOperationEnum
-	running        tc.RelayStateBitmap
+	local   dm.Nullable[int16]
+	sp      setpoints
+	initial setpoints // the Config's values, for a store that cannot be repaired
+	mode    tc.SystemModeEnum
+	cso     tc.ControlSequenceOfOperationEnum
+	running tc.RelayStateBitmap
 }
 
 // New loads the stored values and drives the outputs with them (not on a bridged Env).
 func New(env *endpoint.Env, cfg Config) (*Server, error) {
-	if cfg.AbsMinHeat == 0 {
-		cfg.AbsMinHeat = DefaultAbsMinHeat
+	if cfg.Features == 0 {
+		cfg.Features = tc.FeatureHeating
 	}
-	if cfg.AbsMaxHeat == 0 {
-		cfg.AbsMaxHeat = DefaultAbsMaxHeat
+	f := cfg.Features
+	switch {
+	case f&^supported != 0:
+		return nil, fmt.Errorf("thermostat: features %#x not supported", uint32(f&^supported))
+	case f&(tc.FeatureHeating|tc.FeatureCooling) == 0:
+		return nil, fmt.Errorf("thermostat: neither heating nor cooling")
+	case f&tc.FeatureAutoMode != 0 && f&(tc.FeatureHeating|tc.FeatureCooling) != tc.FeatureHeating|tc.FeatureCooling:
+		return nil, fmt.Errorf("thermostat: AUTO needs heating and cooling")
+	}
+	for _, l := range []struct {
+		v   *int16
+		def int16
+	}{{&cfg.AbsMinHeat, DefaultAbsMinHeat}, {&cfg.AbsMaxHeat, DefaultAbsMaxHeat},
+		{&cfg.AbsMinCool, DefaultAbsMinCool}, {&cfg.AbsMaxCool, DefaultAbsMaxCool}} {
+		if *l.v == 0 { // each limit its own default
+			*l.v = l.def
+		}
 	}
 	if cfg.AbsMinHeat < MinTemperature || cfg.AbsMinHeat > cfg.AbsMaxHeat {
 		return nil, fmt.Errorf("thermostat: heat limits %d..%d", cfg.AbsMinHeat, cfg.AbsMaxHeat)
 	}
+	if cfg.AbsMinCool < MinTemperature || cfg.AbsMinCool > cfg.AbsMaxCool {
+		return nil, fmt.Errorf("thermostat: cool limits %d..%d", cfg.AbsMinCool, cfg.AbsMaxCool)
+	}
+	if cfg.DeadBand == 0 {
+		cfg.DeadBand = DefaultDeadBand
+	}
+	if cfg.DeadBand < 0 {
+		return nil, fmt.Errorf("thermostat: deadband %d", cfg.DeadBand)
+	}
+	// The fix computes AbsMaxHeat + deadband and AbsMinCool - deadband in int16.
+	if db := int32(cfg.DeadBand) * 10; f&tc.FeatureAutoMode != 0 &&
+		(int32(cfg.AbsMaxHeat)+db > 32767 || int32(cfg.AbsMinCool)-db < MinTemperature) {
+		return nil, fmt.Errorf("thermostat: limits %d..%d and %d..%d leave no room for the deadband in the temperature range",
+			cfg.AbsMinHeat, cfg.AbsMaxHeat, cfg.AbsMinCool, cfg.AbsMaxCool)
+	}
 	if cfg.HeatingSetpoint == 0 {
 		cfg.HeatingSetpoint = DefaultHeatSetpoint
 	}
-	if !validMode(cfg.SystemMode) {
+	if cfg.CoolingSetpoint == 0 {
+		cfg.CoolingSetpoint = DefaultCoolSetpoint
+	}
+	s := &Server{Base: endpoint.NewBase(env, tc.ID), cfg: cfg, mode: cfg.SystemMode}
+	p := setpoints{heat: f&tc.FeatureHeating != 0, cool: f&tc.FeatureCooling != 0, auto: f&tc.FeatureAutoMode != 0,
+		db: int16(cfg.DeadBand) * 10, absHeat: limits{cfg.AbsMinHeat, cfg.AbsMaxHeat}, absCool: limits{cfg.AbsMinCool, cfg.AbsMaxCool}}
+	p.heatL, p.coolL = p.absHeat, p.absCool
+	p.heatSP, p.coolSP = p.heatL.clamp(cfg.HeatingSetpoint), p.coolL.clamp(cfg.CoolingSetpoint)
+	if !p.repair() {
+		return nil, fmt.Errorf("thermostat: limits leave no room for the %d deadband", p.db)
+	}
+	s.sp, s.initial = p, p
+	s.cso = s.defaultCSO()
+	if !s.modeAllowed(s.mode, s.cso) {
 		return nil, fmt.Errorf("thermostat: system mode %d", cfg.SystemMode)
 	}
-	s := &Server{Base: endpoint.NewBase(env, tc.ID), cfg: cfg, absMin: cfg.AbsMinHeat, absMax: cfg.AbsMaxHeat,
-		min: cfg.AbsMinHeat, max: cfg.AbsMaxHeat, mode: cfg.SystemMode, cso: tc.ControlSequenceOfOperationHeatingOnly}
-	s.setpoint = clamp(cfg.HeatingSetpoint, s.min, s.max)
-	s.spOut = endpoint.NewOutlet(env, "heating setpoint", cfg.SetHeatingSetpoint)
-	// A limit written meanwhile may exclude the last confirmed value: clamp it (4.3 user limits).
-	s.spOut.OnRevert(func(v int16) { s.setSetpointReported(clamp(v, s.min, s.max)) })
+	s.heatOut = endpoint.NewOutlet(env, "heating setpoint", cfg.SetHeatingSetpoint)
+	s.heatOut.OnRevert(func(v int16) { s.revertSetpoint(tc.AttributeOccupiedHeatingSetpoint, v) })
+	s.coolOut = endpoint.NewOutlet(env, "cooling setpoint", cfg.SetCoolingSetpoint)
+	s.coolOut.OnRevert(func(v int16) { s.revertSetpoint(tc.AttributeOccupiedCoolingSetpoint, v) })
 	s.modeOut = endpoint.NewOutlet(env, "system mode", cfg.SetSystemMode)
 	s.modeOut.OnRevert(s.setModeReported)
-	s.info = im.ClusterInfo{ID: tc.ID, Revision: tc.Revision, FeatureMap: uint32(tc.FeatureHeating)}
+	s.info = im.ClusterInfo{ID: tc.ID, Revision: tc.Revision, FeatureMap: uint32(f)}
 	for _, a := range tc.Attributes {
 		if s.serves(a.ID) {
 			s.info.Attributes = append(s.info.Attributes, endpoint.AttributeInfo(uint32(a.ID), a.Type, a.Access, a.Quality))
@@ -99,21 +159,44 @@ func New(env *endpoint.Env, cfg Config) (*Server, error) {
 		}
 	}
 	s.load()
-	s.spOut.Confirm(s.setpoint)
+	s.heatOut.Confirm(s.sp.heatSP)
+	s.coolOut.Confirm(s.sp.coolSP)
 	s.modeOut.Confirm(s.mode)
 	if !env.Bridged {
-		s.spOut.Send(s.setpoint)
+		if s.sp.heat {
+			s.heatOut.Send(s.sp.heatSP)
+		}
+		if s.sp.cool {
+			s.coolOut.Send(s.sp.coolSP)
+		}
 		s.modeOut.Send(s.mode)
 	}
 	return s, nil
 }
 
+// repair makes start values valid, the heating side winning over the cooling one.
+func (p *setpoints) repair() bool {
+	var ch attrSet
+	ch.add(tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit, tc.AttributeOccupiedHeatingSetpoint)
+	if !p.heat {
+		ch = 0
+		ch.add(tc.AttributeMinCoolSetpointLimit, tc.AttributeMaxCoolSetpointLimit, tc.AttributeOccupiedCoolingSetpoint)
+	}
+	return p.fix(&ch)
+}
+
 func (s *Server) serves(a tc.AttributeID) bool {
 	switch a {
-	case tc.AttributeLocalTemperature, tc.AttributeAbsMinHeatSetpointLimit, tc.AttributeAbsMaxHeatSetpointLimit,
-		tc.AttributeOccupiedHeatingSetpoint, tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit,
-		tc.AttributeControlSequenceOfOperation, tc.AttributeSystemMode:
+	case tc.AttributeLocalTemperature, tc.AttributeControlSequenceOfOperation, tc.AttributeSystemMode:
 		return true
+	case tc.AttributeAbsMinHeatSetpointLimit, tc.AttributeAbsMaxHeatSetpointLimit, tc.AttributeOccupiedHeatingSetpoint,
+		tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit:
+		return s.sp.heat
+	case tc.AttributeAbsMinCoolSetpointLimit, tc.AttributeAbsMaxCoolSetpointLimit, tc.AttributeOccupiedCoolingSetpoint,
+		tc.AttributeMinCoolSetpointLimit, tc.AttributeMaxCoolSetpointLimit:
+		return s.sp.cool
+	case tc.AttributeMinSetpointDeadBand:
+		return s.sp.auto
 	case tc.AttributeThermostatRunningState:
 		return s.cfg.RunningState
 	}
@@ -122,29 +205,52 @@ func (s *Server) serves(a tc.AttributeID) bool {
 
 // load reads the stored values. Absolute limits narrowed since (a new Config) pull the user
 // limits inside; unordered limits raise the maximum (matter.js startup reconciliation); the
-// setpoint is clamped into them.
+// setpoints are clamped into them; a deadband the stored values break is repaired as a
+// heating change, and values that cannot be repaired give way to the Config's.
 func (s *Server) load() {
-	if v, ok := s.load16(tc.AttributeMinHeatSetpointLimit); ok {
-		s.min = clamp(v, s.absMin, s.absMax)
-	}
-	if v, ok := s.load16(tc.AttributeMaxHeatSetpointLimit); ok {
-		s.max = clamp(v, s.absMin, s.absMax)
-	}
-	s.max = max(s.max, s.min)
-	if v, ok := s.load16(tc.AttributeOccupiedHeatingSetpoint); ok {
-		s.setpoint = v
-	}
-	s.setpoint = clamp(s.setpoint, s.min, s.max)
-	if v, ok := s.Load8(uint32(tc.AttributeSystemMode)); ok {
-		if m, set := v.Get(); set && validMode(tc.SystemModeEnum(m)) {
-			s.mode = tc.SystemModeEnum(m)
+	p := &s.sp
+	if p.heat {
+		p.heatL = s.loadLimits(tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit, p.heatL, p.absHeat)
+		if v, ok := s.load16(tc.AttributeOccupiedHeatingSetpoint); ok {
+			p.heatSP = v
 		}
+		p.heatSP = p.heatL.clamp(p.heatSP)
+	}
+	if p.cool {
+		p.coolL = s.loadLimits(tc.AttributeMinCoolSetpointLimit, tc.AttributeMaxCoolSetpointLimit, p.coolL, p.absCool)
+		if v, ok := s.load16(tc.AttributeOccupiedCoolingSetpoint); ok {
+			p.coolSP = v
+		}
+		p.coolSP = p.coolL.clamp(p.coolSP)
+	}
+	if !p.repair() {
+		s.Env.Log("endpoint %d: stored setpoints break the deadband; back to the configured ones", s.Env.Endpoint)
+		*p = s.initial
 	}
 	if v, ok := s.Load8(uint32(tc.AttributeControlSequenceOfOperation)); ok {
-		if c, set := v.Get(); set && validCSO(tc.ControlSequenceOfOperationEnum(c)) {
+		if c, set := v.Get(); set && s.csoAllowed(tc.ControlSequenceOfOperationEnum(c)) {
 			s.cso = tc.ControlSequenceOfOperationEnum(c)
 		}
 	}
+	if v, ok := s.Load8(uint32(tc.AttributeSystemMode)); ok {
+		if m, set := v.Get(); set && s.modeAllowed(tc.SystemModeEnum(m), s.cso) {
+			s.mode = tc.SystemModeEnum(m)
+		}
+	}
+	if !s.modeAllowed(s.mode, s.cso) {
+		s.mode = tc.SystemModeOff
+	}
+}
+
+func (s *Server) loadLimits(minID, maxID tc.AttributeID, l, abs limits) limits {
+	if v, ok := s.load16(minID); ok {
+		l.min = abs.clamp(v)
+	}
+	if v, ok := s.load16(maxID); ok {
+		l.max = abs.clamp(v)
+	}
+	l.max = max(l.max, l.min)
+	return l
 }
 
 func (s *Server) load16(a tc.AttributeID) (int16, bool) {
@@ -159,29 +265,78 @@ func (s *Server) save16(a tc.AttributeID, v int16) {
 	s.SaveLogged(uint32(a), binary.LittleEndian.AppendUint16(nil, uint16(v)))
 }
 
-func clamp(v, lo, hi int16) int16 { return min(max(v, lo), hi) }
+func (s *Server) defaultCSO() tc.ControlSequenceOfOperationEnum {
+	switch {
+	case s.sp.heat && s.sp.cool:
+		return tc.ControlSequenceOfOperationCoolingAndHeating
+	case s.sp.cool:
+		return tc.ControlSequenceOfOperationCoolingOnly
+	}
+	return tc.ControlSequenceOfOperationHeatingOnly
+}
 
-// validMode: the modes of a heating-only thermostat with neither AUTO nor the optional modes.
-func validMode(m tc.SystemModeEnum) bool { return m == tc.SystemModeOff || m == tc.SystemModeHeat }
+// csoAllowed: the sequences the features allow (4.3 ControlSequenceOfOperationEnum conformance).
+func (s *Server) csoAllowed(c tc.ControlSequenceOfOperationEnum) bool {
+	switch c {
+	case tc.ControlSequenceOfOperationCoolingOnly, tc.ControlSequenceOfOperationCoolingWithReheat:
+		return s.sp.cool
+	case tc.ControlSequenceOfOperationHeatingOnly, tc.ControlSequenceOfOperationHeatingWithReheat:
+		return s.sp.heat
+	case tc.ControlSequenceOfOperationCoolingAndHeating, tc.ControlSequenceOfOperationCoolingAndHeatingWithReheat:
+		return s.sp.heat && s.sp.cool
+	}
+	return false
+}
 
-// validCSO: the heating sequences (a heating-only thermostat, TC_TSTAT_2_2 step 12).
-func validCSO(c tc.ControlSequenceOfOperationEnum) bool {
-	return c == tc.ControlSequenceOfOperationHeatingOnly || c == tc.ControlSequenceOfOperationHeatingWithReheat
+// modeAllowed: the SystemModes of the features (CHIP SetSystemMode) that the sequence c
+// allows (4.3 ControlSequenceOfOperationEnum: a cooling sequence has no Heat, a heating one
+// no Cool); FanOnly and Dry when configured. EmergencyHeat, Precooling and
+// Sleep are not offered (CONFORMANCE.md).
+func (s *Server) modeAllowed(m tc.SystemModeEnum, c tc.ControlSequenceOfOperationEnum) bool {
+	coolSeq := c == tc.ControlSequenceOfOperationCoolingOnly || c == tc.ControlSequenceOfOperationCoolingWithReheat
+	heatSeq := c == tc.ControlSequenceOfOperationHeatingOnly || c == tc.ControlSequenceOfOperationHeatingWithReheat
+	switch m {
+	case tc.SystemModeOff:
+		return true
+	case tc.SystemModeHeat:
+		return s.sp.heat && !coolSeq
+	case tc.SystemModeCool:
+		return s.sp.cool && !heatSeq
+	case tc.SystemModeAuto:
+		return s.sp.auto // any sequence, as CHIP and matter.js (CONFORMANCE.md)
+	case tc.SystemModeFanOnly:
+		return s.cfg.FanOnly
+	case tc.SystemModeDry:
+		return s.cfg.Dry
+	}
+	return false
 }
 
 // LocalTemperature returns the LocalTemperature attribute (null: no reading).
 func (s *Server) LocalTemperature() dm.Nullable[int16] { return s.local }
 
-// OccupiedHeatingSetpoint returns the OccupiedHeatingSetpoint attribute.
-func (s *Server) OccupiedHeatingSetpoint() int16 { return s.setpoint }
+// OccupiedHeatingSetpoint and OccupiedCoolingSetpoint return the setpoints.
+func (s *Server) OccupiedHeatingSetpoint() int16 { return s.sp.heatSP }
+func (s *Server) OccupiedCoolingSetpoint() int16 { return s.sp.coolSP }
 
-// MinHeatSetpointLimit and MaxHeatSetpointLimit return the user limits.
-func (s *Server) MinHeatSetpointLimit() int16 { return s.min }
-func (s *Server) MaxHeatSetpointLimit() int16 { return s.max }
+// MinHeatSetpointLimit and MaxHeatSetpointLimit return the user heat limits.
+func (s *Server) MinHeatSetpointLimit() int16 { return s.sp.heatL.min }
+func (s *Server) MaxHeatSetpointLimit() int16 { return s.sp.heatL.max }
 
-// AbsMinHeatSetpointLimit and AbsMaxHeatSetpointLimit return the fixed limits.
-func (s *Server) AbsMinHeatSetpointLimit() int16 { return s.absMin }
-func (s *Server) AbsMaxHeatSetpointLimit() int16 { return s.absMax }
+// MinCoolSetpointLimit and MaxCoolSetpointLimit return the user cool limits.
+func (s *Server) MinCoolSetpointLimit() int16 { return s.sp.coolL.min }
+func (s *Server) MaxCoolSetpointLimit() int16 { return s.sp.coolL.max }
+
+// AbsMinHeatSetpointLimit and AbsMaxHeatSetpointLimit return the fixed heat limits.
+func (s *Server) AbsMinHeatSetpointLimit() int16 { return s.sp.absHeat.min }
+func (s *Server) AbsMaxHeatSetpointLimit() int16 { return s.sp.absHeat.max }
+
+// AbsMinCoolSetpointLimit and AbsMaxCoolSetpointLimit return the fixed cool limits.
+func (s *Server) AbsMinCoolSetpointLimit() int16 { return s.sp.absCool.min }
+func (s *Server) AbsMaxCoolSetpointLimit() int16 { return s.sp.absCool.max }
+
+// MinSetpointDeadBand returns the deadband in 0.1 °C.
+func (s *Server) MinSetpointDeadBand() int8 { return int8(s.sp.db / 10) }
 
 // SystemMode returns the SystemMode attribute.
 func (s *Server) SystemMode() tc.SystemModeEnum { return s.mode }
@@ -204,75 +359,154 @@ func (s *Server) SetLocalTemperature(v dm.Nullable[int16]) error {
 	return nil
 }
 
-// SetOccupiedHeatingSetpoint changes the setpoint as a write does: outside the user
-// limits it is CONSTRAINT_ERROR (Setpoints::ChangeRange without clamping); the output is told.
-func (s *Server) SetOccupiedHeatingSetpoint(v int16) error {
-	if v < s.min || v > s.max {
+// change applies edit to a copy of the setpoints, repairs it (fix) and keeps it when valid,
+// else CONSTRAINT_ERROR and nothing changes (CHIP: a write changes a copy, SaveSetpoints
+// refuses an invalid one). Changed setpoints go to their outputs.
+func (s *Server) change(edit func(p *setpoints, ch *attrSet) error) error {
+	p := s.sp
+	var ch attrSet
+	if err := edit(&p, &ch); err != nil {
+		return err
+	}
+	if !p.fix(&ch) {
 		return im.ConstraintError
 	}
-	s.setSetpoint(v)
+	s.commit(p, 0, true)
 	return nil
 }
 
-func (s *Server) setSetpoint(v int16) {
-	if v == s.setpoint {
-		return
-	}
-	s.setSetpointReported(v)
-	s.spOut.Send(v)
+var setpointAttrs = []tc.AttributeID{
+	tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit, tc.AttributeOccupiedHeatingSetpoint,
+	tc.AttributeMinCoolSetpointLimit, tc.AttributeMaxCoolSetpointLimit, tc.AttributeOccupiedCoolingSetpoint,
 }
 
-// setSetpointReported sets the setpoint without telling the output (Report, a revert).
-func (s *Server) setSetpointReported(v int16) {
-	if v == s.setpoint {
-		return
+func (p *setpoints) get(a tc.AttributeID) int16 {
+	switch a {
+	case tc.AttributeMinHeatSetpointLimit:
+		return p.heatL.min
+	case tc.AttributeMaxHeatSetpointLimit:
+		return p.heatL.max
+	case tc.AttributeOccupiedHeatingSetpoint:
+		return p.heatSP
+	case tc.AttributeMinCoolSetpointLimit:
+		return p.coolL.min
+	case tc.AttributeMaxCoolSetpointLimit:
+		return p.coolL.max
 	}
-	s.setpoint = v
-	s.Notify(uint32(tc.AttributeOccupiedHeatingSetpoint), false)
-	s.save16(tc.AttributeOccupiedHeatingSetpoint, v)
+	return p.coolSP
+}
+
+// commit makes p current: changed values are reported and persisted; with send, a changed
+// setpoint goes to its output, unless reported says it came from the device (then it is
+// confirmed). Without send (a revert) the outputs are left alone.
+func (s *Server) commit(p setpoints, reported attrSet, send bool) {
+	old := s.sp
+	s.sp = p
+	for _, a := range setpointAttrs {
+		if v := p.get(a); v != old.get(a) {
+			s.Notify(uint32(a), false)
+			s.save16(a, v)
+		}
+	}
+	for _, o := range []struct {
+		a   tc.AttributeID
+		on  bool
+		out *endpoint.Outlet[int16]
+	}{{tc.AttributeOccupiedHeatingSetpoint, p.heat, s.heatOut}, {tc.AttributeOccupiedCoolingSetpoint, p.cool, s.coolOut}} {
+		v := p.get(o.a)
+		switch {
+		case !o.on || !send:
+		case reported.has(o.a):
+			o.out.Confirm(v)
+		case v != old.get(o.a):
+			o.out.Send(v)
+		}
+	}
+}
+
+// setSetpoint writes OccupiedHeating/CoolingSetpoint: outside the user limits it is
+// CONSTRAINT_ERROR (Setpoints::ChangeRange without clamping); with AUTO the other setpoint
+// moves to keep the deadband.
+func (s *Server) setSetpoint(a tc.AttributeID, v int16) error {
+	return s.change(func(p *setpoints, ch *attrSet) error {
+		switch {
+		case a == tc.AttributeOccupiedHeatingSetpoint && p.heat:
+			if !p.heatL.ok(v) {
+				return im.ConstraintError
+			}
+			p.heatSP = v
+		case a == tc.AttributeOccupiedCoolingSetpoint && p.cool:
+			if !p.coolL.ok(v) {
+				return im.ConstraintError
+			}
+			p.coolSP = v
+		default:
+			return im.UnsupportedAttribute
+		}
+		ch.add(a)
+		return nil
+	})
+}
+
+// setLimit writes a user limit: outside the absolute limits it is CONSTRAINT_ERROR
+// (Setpoints::ChangeLimits); the other limit, the deadband and the setpoints follow (fix).
+func (s *Server) setLimit(a tc.AttributeID, v int16) error {
+	return s.change(func(p *setpoints, ch *attrSet) error {
+		var l *limits
+		abs := p.absHeat
+		switch a {
+		case tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit:
+			if !p.heat {
+				return im.UnsupportedAttribute
+			}
+			l = &p.heatL
+		default:
+			if !p.cool {
+				return im.UnsupportedAttribute
+			}
+			l, abs = &p.coolL, p.absCool
+		}
+		if !abs.ok(v) {
+			return im.ConstraintError
+		}
+		if a == tc.AttributeMinHeatSetpointLimit || a == tc.AttributeMinCoolSetpointLimit {
+			l.min = v
+		} else {
+			l.max = v
+		}
+		ch.add(a)
+		return nil
+	})
+}
+
+// SetOccupiedHeatingSetpoint and SetOccupiedCoolingSetpoint change a setpoint as a write does.
+func (s *Server) SetOccupiedHeatingSetpoint(v int16) error {
+	return s.setSetpoint(tc.AttributeOccupiedHeatingSetpoint, v)
+}
+func (s *Server) SetOccupiedCoolingSetpoint(v int16) error {
+	return s.setSetpoint(tc.AttributeOccupiedCoolingSetpoint, v)
 }
 
 // SetMinHeatSetpointLimit changes MinHeatSetpointLimit (Setpoints::ChangeLimits): outside
 // the absolute limits it is CONSTRAINT_ERROR; above the maximum it raises the maximum; the
-// setpoint is clamped into the new limits.
+// setpoint is clamped into the new limits. The other limit setters work alike.
 func (s *Server) SetMinHeatSetpointLimit(v int16) error {
-	if v < s.absMin || v > s.absMax {
-		return im.ConstraintError
-	}
-	s.setLimit(&s.min, v, tc.AttributeMinHeatSetpointLimit)
-	if s.max < s.min {
-		s.setLimit(&s.max, s.min, tc.AttributeMaxHeatSetpointLimit)
-	}
-	s.setSetpoint(clamp(s.setpoint, s.min, s.max))
-	return nil
+	return s.setLimit(tc.AttributeMinHeatSetpointLimit, v)
 }
-
-// SetMaxHeatSetpointLimit is SetMinHeatSetpointLimit for the maximum; below the minimum it
-// lowers the minimum.
 func (s *Server) SetMaxHeatSetpointLimit(v int16) error {
-	if v < s.absMin || v > s.absMax {
-		return im.ConstraintError
-	}
-	s.setLimit(&s.max, v, tc.AttributeMaxHeatSetpointLimit)
-	if s.min > s.max {
-		s.setLimit(&s.min, s.max, tc.AttributeMinHeatSetpointLimit)
-	}
-	s.setSetpoint(clamp(s.setpoint, s.min, s.max))
-	return nil
+	return s.setLimit(tc.AttributeMaxHeatSetpointLimit, v)
+}
+func (s *Server) SetMinCoolSetpointLimit(v int16) error {
+	return s.setLimit(tc.AttributeMinCoolSetpointLimit, v)
+}
+func (s *Server) SetMaxCoolSetpointLimit(v int16) error {
+	return s.setLimit(tc.AttributeMaxCoolSetpointLimit, v)
 }
 
-func (s *Server) setLimit(p *int16, v int16, a tc.AttributeID) {
-	if *p != v {
-		*p = v
-		s.Notify(uint32(a), false)
-		s.save16(a, v)
-	}
-}
-
-// SetSystemMode changes SystemMode and tells the output; a mode other than Off and
-// Heat is CONSTRAINT_ERROR.
+// SetSystemMode changes SystemMode and tells the output; a mode the features or the
+// sequence do not allow is CONSTRAINT_ERROR.
 func (s *Server) SetSystemMode(m tc.SystemModeEnum) error {
-	if !validMode(m) {
+	if !s.modeAllowed(m, s.cso) {
 		return im.ConstraintError
 	}
 	if m != s.mode {
@@ -291,10 +525,14 @@ func (s *Server) setModeReported(m tc.SystemModeEnum) {
 	s.SaveLogged(uint32(tc.AttributeSystemMode), []byte{byte(m)})
 }
 
-// SetControlSequenceOfOperation sets the sequence; a cooling sequence is CONSTRAINT_ERROR.
+// SetControlSequenceOfOperation sets the sequence: one the features do not allow is
+// CONSTRAINT_ERROR, one that would rule out the current SystemMode INVALID_IN_STATE.
 func (s *Server) SetControlSequenceOfOperation(c tc.ControlSequenceOfOperationEnum) error {
-	if !validCSO(c) {
+	if !s.csoAllowed(c) {
 		return im.ConstraintError
+	}
+	if !s.modeAllowed(s.mode, c) {
+		return im.InvalidInState
 	}
 	if c != s.cso {
 		s.cso = c
@@ -304,15 +542,18 @@ func (s *Server) SetControlSequenceOfOperation(c tc.ControlSequenceOfOperationEn
 	return nil
 }
 
-// SetRunningState sets ThermostatRunningState; relays of cooling, or bits beyond the
-// bitmap, are CONSTRAINT_ERROR (CHIP SetRunningState without COOL); without
+// SetRunningState sets ThermostatRunningState; relays of a feature the thermostat lacks, or
+// bits beyond the bitmap, are CONSTRAINT_ERROR (CHIP SetRunningState); without
 // Config.RunningState it is UNSUPPORTED_ATTRIBUTE.
 func (s *Server) SetRunningState(b tc.RelayStateBitmap) error {
-	const cooling = tc.RelayStateCool | tc.RelayStateCoolStage2
+	const (
+		heating = tc.RelayStateHeat | tc.RelayStateHeatStage2
+		cooling = tc.RelayStateCool | tc.RelayStateCoolStage2
+	)
 	if !s.cfg.RunningState {
 		return im.UnsupportedAttribute
 	}
-	if b&cooling != 0 || b&^tc.RelayStateBitmap(0x7F) != 0 {
+	if b&cooling != 0 && !s.sp.cool || b&heating != 0 && !s.sp.heat || b&^tc.RelayStateBitmap(0x7F) != 0 {
 		return im.ConstraintError
 	}
 	if b != s.running {
@@ -338,24 +579,74 @@ func (s *Server) reportLocal(v dm.Nullable[int16]) error {
 	})
 }
 
-// ReportHeatingSetpoint sets the setpoint seen at the device, clamped to the user limits;
-// the output is not told. Safe from any goroutine.
+// ReportHeatingSetpoint sets the heating setpoint seen at the device, clamped to the user
+// limits; its output is not told. With AUTO a cooling setpoint closer than the deadband is
+// moved (and sent to its output). Safe from any goroutine.
 func (s *Server) ReportHeatingSetpoint(centi int16) error {
-	return s.Env.Run(func() {
-		v := clamp(centi, s.min, s.max)
-		if v != centi {
-			s.Env.Log("endpoint %d: reported setpoint %d outside %d..%d", s.Env.Endpoint, centi, s.min, s.max)
-		}
-		s.spOut.Confirm(v)
-		s.setSetpointReported(v)
-	})
+	return s.Env.Run(func() { s.reportSetpoint(tc.AttributeOccupiedHeatingSetpoint, centi) })
 }
 
-// ReportSystemMode sets the mode seen at the device (Off or Heat; others are logged and
-// dropped); the output is not told. Safe from any goroutine.
+// ReportCoolingSetpoint is ReportHeatingSetpoint for the cooling setpoint.
+func (s *Server) ReportCoolingSetpoint(centi int16) error {
+	return s.Env.Run(func() { s.reportSetpoint(tc.AttributeOccupiedCoolingSetpoint, centi) })
+}
+
+// reportSetpoint sets a setpoint from the device (Report): clamped, then fixed as a change of
+// that setpoint; the other setpoint moved by the deadband goes to its output.
+func (s *Server) reportSetpoint(a tc.AttributeID, v int16) {
+	p := s.sp
+	l, sp := &p.heatL, &p.heatSP
+	if a == tc.AttributeOccupiedCoolingSetpoint {
+		l, sp = &p.coolL, &p.coolSP
+	}
+	if a == tc.AttributeOccupiedHeatingSetpoint && !p.heat || a == tc.AttributeOccupiedCoolingSetpoint && !p.cool {
+		s.Env.Log("endpoint %d: reported setpoint %#x not served", s.Env.Endpoint, a)
+		return
+	}
+	*sp = l.clamp(v)
+	if *sp != v {
+		s.Env.Log("endpoint %d: reported setpoint %d outside %d..%d", s.Env.Endpoint, v, l.min, l.max)
+	}
+	var ch attrSet
+	ch.add(a)
+	if !p.fix(&ch) {
+		s.Env.Log("endpoint %d: reported setpoint %d breaks the deadband", s.Env.Endpoint, v)
+		return
+	}
+	s.commit(p, ch&(1<<a), true)
+}
+
+// revertSetpoint puts a setpoint whose callback failed back to its last confirmed value v,
+// clamped into its limits and, with AUTO, kept a deadband from the other setpoint as it is
+// now. It neither sends nor confirms, and never moves the other setpoint: two failing
+// callbacks cannot drive each other back and forth.
+func (s *Server) revertSetpoint(a tc.AttributeID, v int16) {
+	p := s.sp
+	db := int32(0)
+	if p.auto {
+		db = int32(p.db)
+	}
+	if a == tc.AttributeOccupiedHeatingSetpoint {
+		l := p.heatL
+		if p.auto {
+			l.max = int16(min(int32(l.max), int32(p.coolSP)-db)) // >= heatSP >= l.min: p is valid
+		}
+		p.heatSP = l.clamp(v)
+	} else {
+		l := p.coolL
+		if p.auto {
+			l.min = int16(max(int32(l.min), int32(p.heatSP)+db))
+		}
+		p.coolSP = l.clamp(v)
+	}
+	s.commit(p, 0, false)
+}
+
+// ReportSystemMode sets the mode seen at the device (one this thermostat allows; others are
+// logged and dropped); the output is not told. Safe from any goroutine.
 func (s *Server) ReportSystemMode(m tc.SystemModeEnum) error {
 	return s.Env.Run(func() {
-		if !validMode(m) {
+		if !s.modeAllowed(m, s.cso) {
 			s.Env.Log("endpoint %d: reported system mode %d not supported", s.Env.Endpoint, m)
 			return
 		}
@@ -364,15 +655,28 @@ func (s *Server) ReportSystemMode(m tc.SystemModeEnum) error {
 	})
 }
 
-// ReportHeating sets the Heat relay of ThermostatRunningState (ignored without
-// Config.RunningState); safe from any goroutine.
-func (s *Server) ReportHeating(on bool) error {
+// ReportHeating and ReportCooling set the Heat or Cool relay of ThermostatRunningState
+// (ignored without Config.RunningState or the feature); safe from any goroutine.
+func (s *Server) ReportHeating(on bool) error { return s.reportRelay(tc.RelayStateHeat, on) }
+func (s *Server) ReportCooling(on bool) error { return s.reportRelay(tc.RelayStateCool, on) }
+
+func (s *Server) reportRelay(bit tc.RelayStateBitmap, on bool) error {
 	return s.Env.Run(func() {
-		var b tc.RelayStateBitmap
+		b := s.running &^ bit
 		if on {
-			b = tc.RelayStateHeat
+			b |= bit
 		}
 		_ = s.SetRunningState(b)
+	})
+}
+
+// ReportRunningState sets the whole ThermostatRunningState (fan and stage-2 relays too);
+// values the thermostat cannot have are logged and dropped. Safe from any goroutine.
+func (s *Server) ReportRunningState(b tc.RelayStateBitmap) error {
+	return s.Env.Run(func() {
+		if err := s.SetRunningState(b); err != nil {
+			s.Env.Log("endpoint %d: running state %#x: %v", s.Env.Endpoint, b, err)
+		}
 	})
 }
 
@@ -394,21 +698,23 @@ func (s *Server) Read(_ *im.Context, attr uint32, w *tlv.Writer, t tlv.Tag) erro
 			w.Null(t)
 		}
 	case tc.AttributeAbsMinHeatSetpointLimit:
-		w.Int(t, int64(s.absMin))
+		w.Int(t, int64(s.sp.absHeat.min))
 	case tc.AttributeAbsMaxHeatSetpointLimit:
-		w.Int(t, int64(s.absMax))
-	case tc.AttributeOccupiedHeatingSetpoint:
-		w.Int(t, int64(s.setpoint))
-	case tc.AttributeMinHeatSetpointLimit:
-		w.Int(t, int64(s.min))
-	case tc.AttributeMaxHeatSetpointLimit:
-		w.Int(t, int64(s.max))
+		w.Int(t, int64(s.sp.absHeat.max))
+	case tc.AttributeAbsMinCoolSetpointLimit:
+		w.Int(t, int64(s.sp.absCool.min))
+	case tc.AttributeAbsMaxCoolSetpointLimit:
+		w.Int(t, int64(s.sp.absCool.max))
+	case tc.AttributeMinSetpointDeadBand:
+		w.Int(t, int64(s.MinSetpointDeadBand()))
 	case tc.AttributeControlSequenceOfOperation:
 		w.Uint(t, uint64(s.cso))
 	case tc.AttributeSystemMode:
 		w.Uint(t, uint64(s.mode))
 	case tc.AttributeThermostatRunningState:
 		w.Uint(t, uint64(s.running))
+	default:
+		w.Int(t, int64(s.sp.get(a)))
 	}
 	return w.Err()
 }
@@ -439,21 +745,25 @@ func decodeTemperature(r *tlv.Reader) (int16, error) {
 }
 
 // Write answers at once: the IM cannot hold a write response (unlike an invoke), so a
-// failed output only reverts the value (CONFORMANCE.md).
+// failed output only reverts the value (CONFORMANCE.md). MinSetpointDeadBand is not
+// writable (its write is optional in 1.4.2; CHIP ignores such writes).
 func (s *Server) Write(_ *im.Context, attr uint32, _ im.ListOp, r *tlv.Reader) error {
-	switch a := tc.AttributeID(attr); a {
-	case tc.AttributeOccupiedHeatingSetpoint, tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit:
+	a := tc.AttributeID(attr)
+	switch a {
+	case tc.AttributeOccupiedHeatingSetpoint, tc.AttributeOccupiedCoolingSetpoint,
+		tc.AttributeMinHeatSetpointLimit, tc.AttributeMaxHeatSetpointLimit,
+		tc.AttributeMinCoolSetpointLimit, tc.AttributeMaxCoolSetpointLimit:
+		if !s.serves(a) {
+			return im.UnsupportedAttribute
+		}
 		v, err := decodeTemperature(r)
 		if err != nil {
 			return err
 		}
-		switch a {
-		case tc.AttributeOccupiedHeatingSetpoint:
-			return s.SetOccupiedHeatingSetpoint(v)
-		case tc.AttributeMinHeatSetpointLimit:
-			return s.SetMinHeatSetpointLimit(v)
+		if a == tc.AttributeOccupiedHeatingSetpoint || a == tc.AttributeOccupiedCoolingSetpoint {
+			return s.setSetpoint(a, v)
 		}
-		return s.SetMaxHeatSetpointLimit(v)
+		return s.setLimit(a, v)
 	case tc.AttributeSystemMode:
 		v, err := endpoint.DecodeUint(r, 0xFF)
 		if err != nil {
@@ -470,7 +780,7 @@ func (s *Server) Write(_ *im.Context, attr uint32, _ im.ListOp, r *tlv.Reader) e
 	return im.UnsupportedWrite
 }
 
-// Invoke answers SetpointRaiseLower after the output took the new setpoint (endpoint.Env.Command).
+// Invoke answers SetpointRaiseLower after the outputs took the new setpoints (endpoint.Env.Command).
 func (s *Server) Invoke(ctx *im.Context, cmd uint32, r *tlv.Reader) (im.Response, error) {
 	if tc.CommandID(cmd) != tc.CommandSetpointRaiseLower {
 		return im.Response{}, im.UnsupportedCommand
@@ -482,15 +792,32 @@ func (s *Server) Invoke(ctx *im.Context, cmd uint32, r *tlv.Reader) (im.Response
 	return s.Env.Command(ctx, func() (im.Response, error) { return im.Response{}, s.raiseLower(req) })
 }
 
-// raiseLower: Heat and Both move the heating setpoint by Amount × 0.1 °C, clamped to the
-// limits; Cool (no COOL feature) and unknown modes are INVALID_COMMAND (ThermostatClusterSetpointsBase.cpp).
+// raiseLower moves the heating (Heat), cooling (Cool) or both (Both) setpoints by Amount ×
+// 0.1 °C, clamped to the limits, then keeps the deadband; a mode the server has no setpoint
+// for, or an unknown one, is INVALID_COMMAND (ThermostatClusterSetpointsBase.cpp).
 func (s *Server) raiseLower(req tc.SetpointRaiseLowerRequest) error {
+	var heat, cool bool
 	switch req.Mode {
-	case tc.SetpointRaiseLowerModeHeat, tc.SetpointRaiseLowerModeBoth:
-	default:
+	case tc.SetpointRaiseLowerModeHeat:
+		heat = s.sp.heat
+	case tc.SetpointRaiseLowerModeCool:
+		cool = s.sp.cool
+	case tc.SetpointRaiseLowerModeBoth:
+		heat, cool = s.sp.heat, s.sp.cool
+	}
+	if !heat && !cool {
 		return im.InvalidCommand
 	}
-	v := int32(s.setpoint) + int32(req.Amount)*10
-	s.setSetpoint(int16(min(max(v, int32(s.min)), int32(s.max))))
-	return nil
+	delta := int32(req.Amount) * 10
+	return s.change(func(p *setpoints, ch *attrSet) error {
+		if heat {
+			p.heatSP = clamp32(int32(p.heatSP)+delta, p.heatL)
+			ch.add(tc.AttributeOccupiedHeatingSetpoint)
+		}
+		if cool {
+			p.coolSP = clamp32(int32(p.coolSP)+delta, p.coolL)
+			ch.add(tc.AttributeOccupiedCoolingSetpoint)
+		}
+		return nil
+	})
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Domktorymysli/vclu-loom/clock"
+	tc "github.com/Domktorymysli/vclu-loom/clusters/thermostat"
 	"github.com/Domktorymysli/vclu-loom/devices"
 	"github.com/Domktorymysli/vclu-loom/node"
 	"github.com/Domktorymysli/vclu-loom/storage"
@@ -113,4 +114,37 @@ func TestBridgeFan(t *testing.T) {
 		}
 	}
 	t.Fatal("PercentCurrent never 70")
+}
+
+// The air conditioner is on the bridge with cooling and Auto.
+func TestBridgeAirConditioner(t *testing.T) {
+	loop := make(chan func(), 64)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case f := <-loop:
+				f()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	n, err := node.New(node.Config{Store: storage.NewMemory(), Clock: clock.Real(), Post: func(f func()) { loop <- f },
+		Passcode: 20202021, Discriminator: 3840, BuildTime: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDUTBridge(n, func(string, ...any) {}, lightOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := d.ac.Thermostat.Info().FeatureMap
+	if !slices.Contains(d.br.Devices(), "ac-1") || f != uint32(tc.FeatureHeating|tc.FeatureCooling|tc.FeatureAutoMode) {
+		t.Fatalf("ac-1: devices %v, features %#x", d.br.Devices(), f)
+	}
+	if d.ac.ID != d.color.ID+1 {
+		t.Errorf("ac-1 on endpoint %d, the color light on %d", d.ac.ID, d.color.ID)
+	}
 }
