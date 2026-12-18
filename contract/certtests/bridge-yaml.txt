@@ -26,3 +26,18 @@ Test_TC_WNCV_4_3 --endpoint 10
 Test_TC_WNCV_4_4 --endpoint 10
 Test_TC_TSTAT_2_1 --endpoint 11
 Test_TC_FAN_2_2 --endpoint 12
+# Extended Color Light on 13 (HS, XY, CT). Not CC_7_x (EnhancedHue) nor CC_9_x (ColorLoop).
+Test_TC_CC_3_1 --endpoint 13
+Test_TC_CC_3_2 --endpoint 13
+Test_TC_CC_3_3 --endpoint 13
+Test_TC_CC_4_1 --endpoint 13
+Test_TC_CC_4_2 --endpoint 13
+Test_TC_CC_4_3 --endpoint 13
+Test_TC_CC_4_4 --endpoint 13
+Test_TC_CC_5_1 --endpoint 13
+Test_TC_CC_5_2 --endpoint 13
+Test_TC_CC_5_3 --endpoint 13
+Test_TC_CC_6_1 --endpoint 13
+Test_TC_CC_6_2 --endpoint 13
+Test_TC_CC_6_3 --endpoint 13
+Test_TC_CC_8_1 --endpoint 13

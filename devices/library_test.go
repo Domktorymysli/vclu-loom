@@ -8,11 +8,16 @@ import (
 	"strconv"
 	"testing"
 
+	cc "github.com/Domktorymysli/vclu-loom/clusters/colorcontrol"
 	"github.com/Domktorymysli/vclu-loom/clusters/onoff"
 	"github.com/Domktorymysli/vclu-loom/endpoint"
 	et "github.com/Domktorymysli/vclu-loom/endpoint/endpointtest"
 	"github.com/Domktorymysli/vclu-loom/im"
 )
+
+// colorFeatures are the Color Control features a device type can make mandatory.
+var colorFeatures = map[string]cc.Feature{"HueSaturation": cc.FeatureHueSaturation, "XY": cc.FeatureXY,
+	"ColorTemperature": cc.FeatureColorTemperature, "EnhancedHue": cc.FeatureEnhancedHue, "ColorLoop": cc.FeatureColorLoop}
 
 // deviceTypeXML is the part of a connectedhomeip data_model device type we check.
 type deviceTypeXML struct {
@@ -59,17 +64,18 @@ func TestDeviceLibrary(t *testing.T) {
 	cover, _ := NewWindowCovering(env(), coverConfig(false))
 	th, _ := NewThermostat(env(), ThermostatConfig{})
 	for file, e := range map[string]*endpoint.Endpoint{
-		"OnOffLight.xml":        NewOnOffLight(env(), OnOffConfig{}).Endpoint,
-		"DimmableLight.xml":     NewDimmableLight(env(), LightConfig{}).Endpoint,
-		"OnOffPlug-inUnit.xml":  NewOnOffPlugInUnit(env(), OnOffConfig{}).Endpoint,
-		"TemperatureSensor.xml": temp.Endpoint,
-		"HumiditySensor.xml":    hum.Endpoint,
-		"ContactSensor.xml":     NewContactSensor(env(), SensorConfig{}).Endpoint,
-		"OccupancySensor.xml":   NewOccupancySensor(env(), SensorConfig{}).Endpoint,
-		"GenericSwitch.xml":     sw.Endpoint,
-		"WindowCovering.xml":    cover.Endpoint,
-		"Thermostat.xml":        th.Endpoint,
-		"Fan.xml":               NewFan(env(), FanConfig{}).Endpoint,
+		"OnOffLight.xml":         NewOnOffLight(env(), OnOffConfig{}).Endpoint,
+		"DimmableLight.xml":      NewDimmableLight(env(), LightConfig{}).Endpoint,
+		"OnOffPlug-inUnit.xml":   NewOnOffPlugInUnit(env(), OnOffConfig{}).Endpoint,
+		"TemperatureSensor.xml":  temp.Endpoint,
+		"HumiditySensor.xml":     hum.Endpoint,
+		"ContactSensor.xml":      NewContactSensor(env(), SensorConfig{}).Endpoint,
+		"OccupancySensor.xml":    NewOccupancySensor(env(), SensorConfig{}).Endpoint,
+		"GenericSwitch.xml":      sw.Endpoint,
+		"WindowCovering.xml":     cover.Endpoint,
+		"Thermostat.xml":         th.Endpoint,
+		"Fan.xml":                NewFan(env(), FanConfig{}).Endpoint,
+		"ExtendedColorLight.xml": NewExtendedColorLight(env(), ColorLightConfig{}).Endpoint,
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {
@@ -98,6 +104,9 @@ func TestDeviceLibrary(t *testing.T) {
 			for _, f := range c.Features {
 				if f.Mandatory != nil && f.Name == "Lighting" && s.Info().FeatureMap&uint32(onoff.FeatureLighting) == 0 {
 					t.Errorf("%s: cluster %s without Lighting", file, c.ID)
+				}
+				if bit, ok := colorFeatures[f.Name]; ok && f.Mandatory != nil && s.Info().FeatureMap&uint32(bit) == 0 {
+					t.Errorf("%s: cluster %s without %s", file, c.ID, f.Name)
 				}
 			}
 			for _, cmd := range c.Commands {

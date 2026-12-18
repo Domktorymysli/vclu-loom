@@ -141,4 +141,10 @@ Fan Control: `src/app/clusters/fan-control-server/tests/TestFanControlCluster.cp
 `app-cluster-tests/` and `Test_TC_FAN_2_2.yaml` in `cert-yaml/`, same commit, unchanged
 (`behaviors/fancontrol`).
 
+Color Control: `src/app/clusters/color-control-server/tests/TestColorControl{Attributes,Cluster,
+Commands,Coupling,Persistence,Scenes}.cpp` in `app-cluster-tests/`, the server YAML plans
+`Test_TC_CC_{3_1,3_2,3_3,4_1,4_2,4_3,4_4,5_1,5_2,5_3,6_1,6_2,6_3,8_1}.yaml` in `cert-yaml/` and
+`src/python_testing/TC_CC_{2_1,2_2,6_5,10_1}.py` in `cert-python/`, same commit, unchanged
+(`behaviors/colorcontrol`). Not the EnhancedHue and ColorLoop plans (`Test_TC_CC_7_*`, `9_*`).
+
 Update: refetch each file with the `gh api` command above, record the SHA, re-check the ports.

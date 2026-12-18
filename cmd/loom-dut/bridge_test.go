@@ -94,6 +94,9 @@ func TestBridgeFan(t *testing.T) {
 	if !d.fan.HasDeviceType(devices.TypeFan.ID) || !slices.Contains(d.br.Devices(), "fan-1") {
 		t.Fatal("no fan on the bridge")
 	}
+	if !d.color.HasDeviceType(devices.TypeExtendedColorLight.ID) || d.fan.ID != 12 || d.color.ID != 13 {
+		t.Fatalf("color light: fan on %d, color on %d", d.fan.ID, d.color.ID)
+	}
 	v := int32(101)
 	if err := d.run(pipeCommand{Name: "SetFanPercent", Value: &v}); err == nil {
 		t.Error("101 % accepted")

@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -41,6 +42,7 @@ func main() {
 	iface := flag.String("interface", "eth0", "network interface name for Network Commissioning")
 	noMDNS := flag.Bool("no-mdns", false, "do not advertise (commissioning by address only)")
 	mdnsIPv4 := flag.Bool("mdns-ipv4", false, "also advertise IPv4 addresses")
+	mdnsIface := flag.String("mdns-iface", "", "advertise only on these interfaces (comma-separated; default: every usable one)")
 	var lo lightOpts
 	flag.BoolVar(&lo.on, "light", false, "add a Dimmable Light on endpoint 1 and print its state changes")
 	flag.DurationVar(&lo.delay, "delay", 0, "light: each SetOn/SetLevel callback takes this long")
@@ -53,7 +55,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "loom-dut: -light and -bridge both want endpoint 1")
 		os.Exit(2)
 	}
-	if err := run(*listen, *dir, uint32(*passcode), uint16(*discriminator), *iface, !*noMDNS, *mdnsIPv4, lo, *bridged, *pipe); err != nil {
+	if err := run(*listen, *dir, uint32(*passcode), uint16(*discriminator), *iface, !*noMDNS, mdnsConfig(*mdnsIface, *mdnsIPv4), lo, *bridged, *pipe); err != nil {
 		fmt.Fprintln(os.Stderr, "loom-dut:", err)
 		os.Exit(1)
 	}
@@ -77,7 +79,20 @@ func (o lightOpts) output(logf func(string, ...any), what string, v any, fail bo
 	return nil
 }
 
-func run(listen, dir string, passcode uint32, discriminator uint16, iface string, advertise, ipv4 bool, lo lightOpts, bridged bool, pipe string) error {
+// mdnsConfig is the mDNS network of -mdns-iface and -mdns-ipv4: with interfaces named, the
+// responder joins and answers only on them, so a controller never learns an address of a
+// container link that may vanish (the cert runs share a Docker VM with other containers).
+func mdnsConfig(ifaces string, ipv4 bool) mdns.UDPConfig {
+	c := mdns.UDPConfig{IPv4: ipv4}
+	for _, name := range strings.Split(ifaces, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			c.Interfaces = append(c.Interfaces, name)
+		}
+	}
+	return c
+}
+
+func run(listen, dir string, passcode uint32, discriminator uint16, iface string, advertise bool, mc mdns.UDPConfig, lo lightOpts, bridged bool, pipe string) error {
 	addr, err := netip.ParseAddrPort(listen)
 	if err != nil {
 		return err
@@ -110,7 +125,7 @@ func run(listen, dir string, passcode uint32, discriminator uint16, iface string
 	logf := func(format string, args ...any) { fmt.Printf(time.Now().Format("15:04:05.000 ")+format+"\n", args...) }
 	var adv node.Advertiser = node.NopAdvertiser{}
 	if advertise {
-		r, err := mdns.NewResponder(mdns.ResponderConfig{Network: mdns.NewUDPNetwork(mdns.UDPConfig{IPv4: ipv4}),
+		r, err := mdns.NewResponder(mdns.ResponderConfig{Network: mdns.NewUDPNetwork(mc),
 			OnConflict: func(old, renamed string) { logf("mDNS name conflict: %s renamed %q", old, renamed) }})
 		if err != nil {
 			return err

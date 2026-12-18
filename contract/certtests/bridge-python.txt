@@ -1,7 +1,7 @@
 # Python certification TCs for loom-dut -bridge (CERT_DUT=bridge): Aggregator on 1, plug 2, On/Off
 # Light 3, Dimmable Light 4, temperature 5, humidity 6, contact 7, occupancy 8, Generic Switch 9,
 # Window Covering 10 (connectedhomeip has no python WNCV TCs; bridge-yaml.txt has them),
-# Thermostat 11.
+# Thermostat 11, Fan 12, Extended Color Light 13.
 # The app pipe (/tmp/loom_app_pipe) plays the operator, as connectedhomeip CI does with --app-pipe.
 # Device composition and conformance over the whole bridge
 TC_DeviceBasicComposition @precommission
@@ -34,3 +34,7 @@ TC_FAN_2_1 --endpoint 12
 TC_FAN_3_1 --endpoint 12
 TC_FAN_3_2 --endpoint 12
 TC_FAN_3_5 --endpoint 12
+# Extended Color Light (endpoint 13): attributes and reporting. Not TC_CC_6_5 (reboots the DUT,
+# PICS_SDK_CI_ONLY) nor TC_CC_10_1 (scenes on a group: KeySetWrite, as TC_OO_2_7).
+TC_CC_2_1 --endpoint 13
+TC_CC_2_2 --endpoint 13

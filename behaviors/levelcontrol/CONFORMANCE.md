@@ -18,7 +18,7 @@ and LVL_6_1 without user prompts, with the waits on the fake clock.
 
 | Implemented | Not implemented |
 |---|---|
-| CurrentLevel (persisted, quieter reporting once per second), RemainingTime, MinLevel, MaxLevel, Options, OnOffTransitionTime, OnLevel, On/OffTransitionTime, DefaultMoveRate, StartUpCurrentLevel (persisted); all eight commands with transitions on the injected clock; OO and LT features; effect of On/Off on the level | Frequency feature (provisional in the spec); delegate callbacks for Options/OnLevel/DefaultMoveRate (changes are notified instead) |
+| CurrentLevel (persisted, quieter reporting once per second), RemainingTime, MinLevel, MaxLevel, Options, OnOffTransitionTime, OnLevel, On/OffTransitionTime, DefaultMoveRate, StartUpCurrentLevel (persisted); all eight commands with transitions on the injected clock; OO and LT features; effect of On/Off on the level; CoupleColorTempToLevel: `OnCoupledLevel` tells Color Control each level the cluster sets while Options has the bit (CHIP's legacy updateCoupledColorTemp; TestCoupledLevel) | Frequency feature (provisional in the spec); delegate callbacks for Options/OnLevel/DefaultMoveRate (changes are notified instead) |
 
 ## Deliberate choices
 

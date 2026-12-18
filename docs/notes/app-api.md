@@ -141,6 +141,17 @@ fan := devices.NewFan(env, devices.FanConfig{     // Off/Low/Medium/High; SpeedM
 _, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.AOU0001", Name: "Bathroom fan"}, fan.Endpoint)
 _ = fan.FanControl.Report(40)                    // the setting seen at the device; ReportMode(Auto) for a mode, ReportCurrent(p) while it ramps
 
+env, _ = br.Env("CLU212345678.LED0001")
+led := devices.NewExtendedColorLight(env, devices.ColorLightConfig{ // MinMireds/MaxMireds: 153/500 by default
+	SetOn:    func(on bool) error { return clu.Switch("CLU212345678.LED0001", on) },
+	SetLevel: func(l uint8) error { return clu.Dim("CLU212345678.LED0001", l) },
+	SetColor: func(c colorcontrol.Color) error { r, g, b, w := c.RGBW(); return clu.RGBW("CLU212345678.LED0001", r, g, b, w) },
+})
+_, _ = br.Add(bridge.Device{UniqueID: "CLU212345678.LED0001", Name: "Living room LED"}, led.Endpoint)
+h, s, l := colorcontrol.FromRGB(255, 120, 0)     // what the module shows
+_ = led.Color.ReportHueSat(h, s)                 // also ReportXY, ReportColorTemperature
+_ = led.Level.Report(l)
+
 _, _ = br.Prune()                                // after the start-up set: forget devices not declared
 _ = br.Rename("CLU212345678.DOU0001", "Socket")
 _ = br.SetReachable("CLU212345678.ANA0001", false) // the CLU does not answer
@@ -173,6 +184,14 @@ _ = br.Remove("CLU212345678.DIN0001")            // its number stays retired
   holds only invoke responses; a failed callback reverts the value. SetpointRaiseLower waits.
   `Report` what the device shows after the callback returned: a Report made while a value is
   still on its way shows until the next Report, even when the callback then accepts the value.
+- **Color light**: `SetColor` gets the color in its mode at full brightness (the level scales it);
+  `Color.RGB`/`RGBW` give the channels. A transition hands over a value per 100 ms tick (the
+  Driver keeps the latest) and is answered at its start; a jump (TransitionTime 0) is answered
+  when `SetColor` returned (an error: FAILURE, the last color it took back, also across modes).
+  While the light is off, color commands run only with ExecuteIfOff (Options or the command's
+  mask/override). A `Report` of the current color, or of a color still on its way to `SetColor`
+  (within 2 per RGB channel), is its echo and changes nothing; once `SetColor` returned, any
+  other color reported is real, an earlier one too.
 - **Window covering**: a command sets the target and OperationalStatus moves at once; it is
   answered when `GoToLift`/`GoToTilt`/`Stop` returned (an error: FAILURE, the target back to the
   last accepted one). The lift stops when a reported position reaches the target; for a stop
