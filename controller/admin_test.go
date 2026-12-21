@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	oc "github.com/Domktorymysli/vclu-loom/clusters/operationalcredentials"
 	"github.com/Domktorymysli/vclu-loom/storage"
 	"github.com/Domktorymysli/vclu-loom/transport"
 )
@@ -115,5 +116,36 @@ func TestRemoveOffline(t *testing.T) {
 	h.call(time.Minute, func() { _, err = c.Node(n.NodeID) })
 	if !errors.Is(err, ErrUnknownNode) {
 		t.Fatal(err)
+	}
+}
+
+// Commissioning a node already on our fabric again: AddNOC answers FabricConflict, a NOCError
+// that is also ErrCommissioning; the node keeps one fabric.
+func TestCommissionTwiceFabricConflict(t *testing.T) {
+	h := newHarness(t)
+	dev := h.device("fd00::d", 3840)
+	a := h.controller("fd00::a", storage.NewMemory())
+	h.run(5 * time.Second)
+	ctx := context.Background()
+	var na NodeInfo
+	var w Window
+	var err error
+	h.call(time.Minute, func() { na, err = a.Commission(ctx, CommissionRequest{Code: dev.qr()}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.call(time.Minute, func() { w, err = a.OpenCommissioningWindow(ctx, na.NodeID, WindowOptions{}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.run(3 * time.Second)
+	h.call(time.Minute, func() { _, err = a.Commission(ctx, CommissionRequest{Code: w.QRCode}) })
+	var ne *NOCError
+	if !errors.As(err, &ne) || ne.Command != "AddNOC" || ne.Status != oc.NodeOperationalCertStatusFabricConflict ||
+		!errors.Is(err, ErrCommissioning) {
+		t.Fatalf("%v", err)
+	}
+	if dev.n.Fabrics().Len() != 1 || len(a.reg.all()) != 1 {
+		t.Fatalf("fabrics %d, nodes %d", dev.n.Fabrics().Len(), len(a.reg.all()))
 	}
 }
