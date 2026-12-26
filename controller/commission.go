@@ -67,6 +67,21 @@ func (e *CommissionError) Unwrap() error { return e.Err }
 // ErrCommissioning is a General Commissioning or Operational Credentials error response.
 var ErrCommissioning = errors.New("controller: the node refused")
 
+// NOCError is an Operational Credentials NOCResponse with a status other than OK (11.18.6.10):
+// TableFull when the node has no free fabric, FabricConflict when it is on our fabric already.
+// It matches ErrCommissioning.
+type NOCError struct {
+	Command string // "AddNOC", "RemoveFabric"
+	Status  oc.NodeOperationalCertStatusEnum
+	Debug   string // the node's DebugText, untrusted
+}
+
+func (e *NOCError) Error() string {
+	return fmt.Sprintf("%v: %s: status %d %s", ErrCommissioning, e.Command, e.Status, e.Debug)
+}
+
+func (e *NOCError) Is(target error) bool { return target == ErrCommissioning }
+
 // CommissionRequest is what to commission.
 type CommissionRequest struct {
 	// Code is the QR code ("MT:...") or the manual pairing code.
@@ -633,7 +648,7 @@ func (cm *commissioning) addNOC(ch chain) {
 	var r oc.NOCResponse
 	cm.invoke(cm.pase, oc.ID, uint32(oc.CommandAddNOC), req, &r, func() {
 		if r.StatusCode != oc.NodeOperationalCertStatusOK {
-			cm.fail(fmt.Errorf("%w: AddNOC: status %d %s", ErrCommissioning, r.StatusCode, r.DebugText.Or("")))
+			cm.fail(&NOCError{Command: "AddNOC", Status: r.StatusCode, Debug: r.DebugText.Or("")})
 			return
 		}
 		cm.nocAdded = true

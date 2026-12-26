@@ -182,7 +182,7 @@ func (c *Controller) RemoveNode(ctx context.Context, id uint64, o RemoveOptions)
 			return err
 		}
 		if resp.StatusCode != oc.NodeOperationalCertStatusOK {
-			return fmt.Errorf("%w: RemoveFabric: status %d", ErrCommissioning, resp.StatusCode)
+			return &NOCError{Command: "RemoveFabric", Status: resp.StatusCode, Debug: resp.DebugText.Or("")}
 		}
 		return nil
 	}
